@@ -32,6 +32,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--b
 header { display: flex; flex-direction: column; gap: 2px; }
 h1 { font-family: var(--display); font-weight: 700; font-size: 2rem; line-height: 1.1; margin: 0; color: var(--wine); }
 .summary { margin: 0; color: var(--muted); font-size: .95rem; font-variant-numeric: tabular-nums; }
+.hello { margin: 0; color: var(--muted); font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
 h2 { font-family: var(--display); font-weight: 700; font-size: 1.35rem; margin: 0; }
 h3 { font-size: .85rem; font-weight: 700; margin: 0; color: var(--muted); }
 
@@ -115,6 +116,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
 <body>
 <div class="app">
   <header>
+    <p class="hello" id="hello" hidden></p>
     <h1>מרתף היין</h1>
     <p class="summary" id="summary">טוען את המלאי…</p>
   </header>
@@ -201,8 +203,16 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       if (out.error === "unauthorized") { lock(); throw new Error("קוד הגישה שגוי."); }
       throw new Error(out.error);
     }
+    if (typeof out.name === "string") showName(out.name);
     return out.result;
   };
+  // the server sends a friend's name with the stock (empty for the owner); kept on this device so the greeting shows at once
+  function showName(name) {
+    name = String(name || "").trim();
+    store.set("name", name);
+    $("hello").textContent = name ? "שלום, " + name : "";
+    $("hello").hidden = !name;
+  }
   function lock() { state = "locked"; $("gate").hidden = false; $("composer").hidden = true; render(); }
   const errText = (e) => String((e && e.message) || e || "").replace(/^(Exception|Error):\s*/, "") || "משהו השתבש. נסה שוב.";
 
@@ -542,12 +552,12 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   $("key-save").addEventListener("click", () => {
     const k = readKey($("key").value);
     if (!k) return;
-    token = k; store.set("k", k);
+    token = k; store.set("k", k); showName("");
     $("gate").hidden = true; $("composer").hidden = false; state = "loading";
     render(); refresh();
   });
 
-  if (token) showSaved();
+  if (token) { showSaved(); showName(store.get("name")); }
   render();
   if (token) refresh(); else lock();
 })();
