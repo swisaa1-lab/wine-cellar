@@ -102,6 +102,14 @@ details summary { cursor: pointer; color: var(--muted); font-size: .92rem; paddi
 .settings label { display: flex; flex-direction: column; gap: 4px; font-size: .86rem; color: var(--muted); min-width: 0; }
 .caps { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
 
+.merge { background: var(--surface); border: 1px solid var(--wine); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.merge.bar { position: sticky; top: 8px; z-index: 2; box-shadow: 0 4px 16px rgb(0 0 0 / .14); }
+.merge label { display: flex; flex-direction: column; gap: 4px; font-size: .86rem; color: var(--muted); min-width: 0; }
+.merge .names button { text-align: start; overflow-wrap: anywhere; }
+.wine.pick .tick { display: inline-flex; width: 22px; height: 22px; border: 1.5px solid var(--muted); border-radius: 6px; margin-inline-end: 8px; align-items: center; justify-content: center; font-size: .85rem; vertical-align: -5px; color: var(--on-wine); }
+.wine.pick.on .tick { background: var(--wine); border-color: var(--wine); }
+.merge-start { align-self: flex-start; }
+
 .danger { color: var(--danger); }
 button.danger:not(.quiet) { border-color: var(--danger); font-weight: 700; }
 .confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--wine-soft); border-radius: 12px; padding: 10px 12px; font-size: .92rem; }
@@ -244,6 +252,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   let ask = null, openKey = null;
   // fridge settings from the server: [{fridge, name, shelves: [places in shelf 1, shelf 2, ...]}]; a shelf with no number set is null
   let fridges = [];
+  let merge = null; // joining rows of the general view into one wine: {step: "pick" | "name", keys, name, vintage, touched, err}
   let draft = null; // the fridge settings being edited: {fridge, isNew, name, count, caps, err}
 
   const norm = (s) => String(s || "").replace(/["'״׳`]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -349,6 +358,57 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     try { setFridges(await server("saveFridge", { fridge: f, name: d.name.replace(/\s+/g, " ").trim().slice(0, 30), shelves })); draft = null; }
     catch (e) { d.err = errText(e); }
     finally { busy = false; render(); }
+  }
+
+  // ---------- joining rows that are the same wine ----------
+  function mergeGroups() {
+    const m = merge;
+    const picked = m.keys.map((k) => docs.filter((d) => keyOf(d) === k)).filter((g) => g.length);
+    m.keys = picked.map((g) => keyOf(g[0])); // rows that are gone drop out of the selection
+    return picked;
+  }
+  function mergeCard() {
+    const m = merge;
+    const picked = mergeGroups();
+    const n = picked.length, cancel = el("button", { type: "button", onclick: () => { merge = null; render(); } }, "בטל");
+    if (m.step === "pick") {
+      return el("section", { class: "merge bar" },
+        el("strong", null, n ? n + " שורות נבחרו" : "איחוד שורות"),
+        el("p", { class: "hint" }, "סמן ברשימה את השורות שהן אותו יין (לפחות שתיים), ואז לחץ המשך."),
+        el("div", { class: "row" },
+          el("button", { type: "button", class: "primary grow", disabled: n < 2, onclick: () => { m.step = "name"; m.err = ""; $("q").value = ""; render(); window.scrollTo({ top: $("list").offsetTop - 12, behavior: "smooth" }); } }, "המשך"),
+          cancel));
+    }
+    if (!m.touched) { const top = picked.slice().sort((a, b) => total(b) - total(a))[0][0]; m.name = top.wine; m.vintage = top.vintage ? String(top.vintage) : ""; }
+    const names = [...new Set(picked.map((g) => g[0].wine))];
+    const vints = [...new Set(picked.map((g) => g[0].vintage || 0))];
+    return el("section", { class: "merge" },
+      el("strong", null, "איך לקרוא לשורה המאוחדת?"),
+      el("p", { class: "hint" }, n + " שורות, " + total(picked.flat()) + " בקבוקים. כולם יירשמו תחת השם הזה, בכל המדפים והמקררים."),
+      names.length > 1 ? el("div", { class: "row names" }, names.map((nm) => el("button", { type: "button", class: m.name === nm ? "primary" : "", onclick: () => { m.name = nm; m.touched = true; render(); } }, nm))) : null,
+      el("label", null, "שם היין", el("input", { value: m.name, maxLength: 80, oninput: (e) => { m.name = e.target.value; m.touched = true; } })),
+      el("label", null, "בציר", el("input", { inputMode: "numeric", value: m.vintage, placeholder: "בלי בציר", oninput: (e) => { m.vintage = e.target.value; m.touched = true; } })),
+      vints.length > 1 ? el("p", { class: "warn" }, "בחרת שורות עם בצירים שונים (" + vints.map((v) => v || "בלי בציר").join(", ") + "). כולן יקבלו את הבציר שכתוב כאן.") : null,
+      m.err ? el("p", { class: "warn" }, m.err) : null,
+      el("div", { class: "row" },
+        el("button", { type: "button", class: "primary grow", disabled: busy, onclick: doMerge }, "אחד " + n + " שורות"),
+        el("button", { type: "button", onclick: () => { m.step = "pick"; m.err = ""; render(); } }, "חזרה"),
+        cancel));
+  }
+  async function doMerge() {
+    const m = merge;
+    if (!m || busy) return;
+    const wine = m.name.replace(/\s+/g, " ").trim().slice(0, 80);
+    const raw = String(m.vintage).trim();
+    const vintage = raw ? vintageOf(raw) : null;
+    if (!wine) { m.err = "כתוב שם לשורה המאוחדת."; render(); return; }
+    if (raw && !(vintage > 1900 && vintage < 2100)) { m.err = "הבציר צריך להיות שנה, למשל 2016."; render(); return; }
+    const count = m.keys.length;
+    const ids = docs.filter((d) => m.keys.includes(keyOf(d))).map((d) => d.id);
+    m.err = "";
+    const ok = await change([{ kind: "rename", ids, wine, vintage }], "אוחדו " + count + " שורות לשורה אחת: " + wine + (vintage ? " " + vintage : "") + ".");
+    if (ok) merge = null; else m.err = "האיחוד לא בוצע. ההסבר מופיע בראש המסך.";
+    render();
   }
 
   // ---------- export ----------
@@ -593,7 +653,11 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     if (state !== "ready") return;
     const q = norm($("q").value);
     const shown = q ? docs.filter((d) => norm(label(d)).includes(q)) : docs;
-    if (q && !shown.length) { list.append(el("div", { class: "empty" }, "אין יין שמתאים לחיפוש.")); return; }
+    if (q && !shown.length) {
+      if (merge && view === "all") list.append(mergeCard()); // keep the selection bar on screen while searching
+      list.append(el("div", { class: "empty" }, "אין יין שמתאים לחיפוש."));
+      return;
+    }
     if (!docs.length) {
       list.append(el("div", { class: "empty" },
         el("strong", null, "עדיין אין בקבוקים רשומים"),
@@ -622,9 +686,26 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       for (const d of shown) { const k = keyOf(d); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(d); }
       const sorted = [...groups.values()].sort((a, b) => a[0].wine.localeCompare(b[0].wine, "he") || (a[0].vintage || 0) - (b[0].vintage || 0));
       const wrap = el("div");
+      if (merge) list.append(mergeCard());
+      else if (new Set(docs.map(keyOf)).size > 1) {
+        list.append(el("button", { type: "button", class: "quiet merge-start",
+          onclick: () => { merge = { step: "pick", keys: [], name: "", vintage: "", touched: false, err: "" }; openKey = null; ask = null; render(); } }, "איחוד שורות של אותו יין"));
+      }
       for (const g of sorted) {
         g.sort((a, b) => (a.fridge || 1e9) - (b.fridge || 1e9) || a.shelf - b.shelf);
         const k = keyOf(g[0]), open = openKey === k;
+        if (merge) {
+          // while joining rows, a tap selects the row instead of opening it; the naming step lists only the selected rows
+          const on = merge.keys.includes(k), naming = merge.step === "name";
+          if (naming && !on) continue;
+          const pick = () => { if (naming) return; merge.keys = on ? merge.keys.filter((x) => x !== k) : merge.keys.concat(k); render(); };
+          wrap.append(el("div", { class: "wine pick" + (on ? " on" : ""), role: "checkbox", tabIndex: naming ? -1 : 0, "aria-checked": String(on),
+              onclick: pick, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } } },
+            el("div", { class: "name" }, el("span", { class: "tick", "aria-hidden": "true" }, on ? "✓" : ""), g[0].wine, g[0].vintage ? el("span", { class: "vint" }, String(g[0].vintage)) : null),
+            el("div", { class: "total" }, String(total(g))),
+            el("div", { class: "where" }, g.map((d) => locLabel(d.fridge, d.shelf) + " ×" + d.qty).join("  |  "))));
+          continue;
+        }
         const toggle = () => { openKey = open ? null : k; ask = null; render(); };
         wrap.append(el("div", { class: "wine", role: "button", tabIndex: 0, "aria-expanded": String(open),
             onclick: toggle, onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(); } } },
@@ -732,8 +813,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     try { await understand({ text, last }); } catch (e) { say(errText(e), true); }
     finally { $("send").disabled = false; }
   });
-  $("tab-all").addEventListener("click", () => { view = "all"; store.set("view", view); render(); });
-  $("tab-fridges").addEventListener("click", () => { view = "fridges"; store.set("view", view); render(); });
+  $("tab-all").addEventListener("click", () => { view = "all"; merge = null; store.set("view", view); render(); });
+  $("tab-fridges").addEventListener("click", () => { view = "fridges"; merge = null; store.set("view", view); render(); });
   $("q").addEventListener("input", render);
   if (last.fridge) { $("m-fridge").value = last.fridge; $("m-shelf").value = last.shelf || ""; }
   $("m-out").addEventListener("change", () => {
@@ -758,7 +839,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
 
   // The host lets browsers keep this page for a while, and a phone can keep the app open for days.
   // Fetch a fresh copy; when it carries a newer version, reload once so nobody stays on an old screen.
-  const VERSION = "2026-11-29.7";
+  const VERSION = "2026-11-29.8";
   let checkedAt = 0;
   async function checkUpdate() {
     if (Date.now() - checkedAt < 10 * 60 * 1000) return;
