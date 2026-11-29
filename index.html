@@ -509,8 +509,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
     const rows = docs.slice().sort((a, b) => (a.fridge || 1e9) - (b.fridge || 1e9) || a.shelf - b.shelf || a.wine.localeCompare(b.wine, "he"));
-    const lines = [["מקרר", "שם המקרר", "מדף", "יין", "יקב", "בציר", "כמות במדף", "סך הכול מהיין"]]
-      .concat(rows.map((d) => [d.fridge || OUT, (cfgOf(d.fridge) || {}).name || "", d.shelf || "", d.wine, d.winery || "", d.vintage || "", d.qty, totals[keyOf(d)]]));
+    const lines = [["מקרר", "שם המקרר", "מדף", "יקב", "יין", "בציר", "כמות במדף", "סך הכול מהיין"]]
+      .concat(rows.map((d) => [d.fridge || OUT, (cfgOf(d.fridge) || {}).name || "", d.shelf || "", d.winery || "", d.wine, d.vintage || "", d.qty, totals[keyOf(d)]]));
     return "﻿" + lines.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
   }
   async function exportStock() {
@@ -963,7 +963,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
 
   // The host lets browsers keep this page for a while, and a phone can keep the app open for days.
   // Fetch a fresh copy; when it carries a newer version, reload once so nobody stays on an old screen.
-  const VERSION = "2026-11-29.12";
+  const VERSION = "2026-11-29.13";
   let checkedAt = 0;
   async function checkUpdate() {
     if (Date.now() - checkedAt < 10 * 60 * 1000) return;
