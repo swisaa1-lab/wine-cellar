@@ -33,7 +33,7 @@ header { display: flex; flex-direction: column; gap: 2px; }
 h1 { font-family: var(--display); font-weight: 700; font-size: 2rem; line-height: 1.1; margin: 0; color: var(--wine); }
 .summary { margin: 0; color: var(--muted); font-size: .95rem; font-variant-numeric: tabular-nums; }
 .export { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
-.hello { margin: 0; color: var(--muted); font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+.hello { margin: 0 0 4px; color: var(--ink); font-size: 1.2rem; font-weight: 700; overflow-wrap: anywhere; }
 h2 { font-family: var(--display); font-weight: 700; font-size: 1.35rem; margin: 0; }
 h3 { font-size: .85rem; font-weight: 700; margin: 0; color: var(--muted); }
 
@@ -592,7 +592,28 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     const ok = await change([{ kind: "add", fridge: f, shelf: s, wine, vintage: v, qty: Math.min(qty, 999) }], "נוסף: " + qty + " × " + wine + (v ? " " + v : "") + " ל" + locLabel(f, s) + ".");
     if (ok) { setLast(f, s); $("m-wine").value = ""; $("m-vintage").value = ""; $("m-qty").value = "1"; }
   });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && !busy && !rec && token && state !== "locked") refresh(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || busy || rec) return;
+    if (token && state !== "locked") refresh();
+    checkUpdate();
+  });
+
+  // The host lets browsers keep this page for a while, and a phone can keep the app open for days.
+  // Fetch a fresh copy; when it carries a newer version, reload once so nobody stays on an old screen.
+  const VERSION = "2026-11-29.5";
+  let checkedAt = 0;
+  async function checkUpdate() {
+    if (Date.now() - checkedAt < 10 * 60 * 1000) return;
+    checkedAt = Date.now();
+    try {
+      const res = await fetch(location.pathname, { cache: "reload" });
+      const m = (await res.text()).match(/const VERSION = "(\d[^"]*)"/);
+      if (!m || m[1] === VERSION || store.get("reloaded") === m[1]) return;
+      if (busy || rec || plan) { checkedAt = 0; return; }
+      store.set("reloaded", m[1]);
+      location.reload();
+    } catch (e) { /* offline: keep the current screen */ }
+  }
 
   $("export").addEventListener("click", exportStock);
 
@@ -607,6 +628,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   if (token) { showSaved(); showName(store.get("name")); }
   render();
   if (token) refresh(); else lock();
+  checkUpdate();
 })();
 </script>
 </body>
