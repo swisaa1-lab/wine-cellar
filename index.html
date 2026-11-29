@@ -195,7 +195,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   function lock() { state = "locked"; $("gate").hidden = false; $("composer").hidden = true; render(); }
   const errText = (e) => String((e && e.message) || e || "").replace(/^(Exception|Error):\s*/, "") || "משהו השתבש. נסה שוב.";
 
-  let docs = [], state = "loading", busy = false;
+  let docs = [], state = "loading", busy = false, syncing = false;
   let view = store.get("view") === "fridges" ? "fridges" : "all";
   let last = store.get("last") || { fridge: null, shelf: null };
   let plan = null, heard = "";
@@ -215,14 +215,20 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   async function change(serverPlan, okText) {
     if (busy) return false;
     busy = true; render();
-    try { docs = await server("applyPlan", serverPlan); state = "ready"; if (okText) say(okText); return true; }
+    try { docs = await server("applyPlan", serverPlan); state = "ready"; store.set("stock", docs); if (okText) say(okText); return true; }
     catch (e) { say(errText(e), true); refresh(); return false; }
     finally { busy = false; render(); }
   }
   async function refresh() {
-    try { docs = await server("getStock"); state = "ready"; }
+    syncing = true; render();
+    try { docs = await server("getStock"); state = "ready"; store.set("stock", docs); }
     catch (e) { if (state !== "ready" && state !== "locked") state = "error"; }
-    render();
+    syncing = false; render();
+  }
+  // show the stock saved on this device at once; the fresh copy replaces it when the server answers
+  function showSaved() {
+    const saved = store.get("stock");
+    if (Array.isArray(saved)) { docs = saved; state = "ready"; } else state = "loading";
   }
 
   // ---------- recording ----------
@@ -407,7 +413,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     else if (state === "error") $("summary").textContent = "לא הצלחתי לקרוא את המלאי. רענן את הדף.";
     else {
       const wines = new Set(docs.map(keyOf)).size, fridges = new Set(docs.map((d) => d.fridge)).size;
-      $("summary").textContent = total(docs) + " בקבוקים · " + wines + " יינות · " + fridges + " מקררים";
+      $("summary").textContent = total(docs) + " בקבוקים · " + wines + " יינות · " + fridges + " מקררים" + (syncing ? " · מתעדכן…" : "");
     }
     $("wines").replaceChildren(...[...new Set(docs.map((d) => d.wine))].map((w) => el("option", { value: w })));
     const pk = $("plan-ok"); if (pk) pk.disabled = busy;
@@ -499,6 +505,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     render(); refresh();
   });
 
+  if (token) showSaved();
   render();
   if (token) refresh(); else lock();
 })();
