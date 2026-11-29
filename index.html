@@ -68,6 +68,12 @@ details summary { cursor: pointer; color: var(--muted); font-size: .92rem; paddi
 .loc-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: .92rem; color: var(--muted); }
 .loc-edit input { width: 68px; padding: 6px 8px; text-align: center; }
 .warn { color: var(--danger); font-size: .9rem; margin: 0; }
+.plan-row li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.plan-row li span { min-width: 0; overflow-wrap: anywhere; }
+.plan-row button.quiet { min-height: 36px; padding-block: 4px; }
+.fix { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: center; width: 100%; }
+.fix input { padding: 8px 10px; }
+.fix input:first-child { grid-column: 1 / -1; }
 .choose { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
 .choose button { flex: 1; min-width: 150px; }
 
@@ -373,6 +379,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     const m = merge;
     const picked = mergeGroups();
     const n = picked.length, cancel = el("button", { type: "button", onclick: () => { merge = null; render(); } }, "בטל");
+    if (m.step === "name" && n < (m.single ? 1 : 2)) { m.step = "pick"; m.single = false; } // the chosen rows are gone
     if (m.step === "pick") {
       return el("section", { class: "merge bar" },
         el("strong", null, n ? n + " שורות נבחרו" : "איחוד שורות"),
@@ -385,16 +392,17 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     const names = [...new Set(picked.map((g) => g[0].wine))];
     const vints = [...new Set(picked.map((g) => g[0].vintage || 0))];
     return el("section", { class: "merge" },
-      el("strong", null, "איך לקרוא לשורה המאוחדת?"),
-      el("p", { class: "hint" }, n + " שורות, " + total(picked.flat()) + " בקבוקים. כולם יירשמו תחת השם הזה, בכל המדפים והמקררים."),
+      el("strong", null, m.single ? "תיקון שם או בציר" : "איך לקרוא לשורה המאוחדת?"),
+      el("p", { class: "hint" }, m.single ? total(picked.flat()) + " בקבוקים. התיקון יחול בכל המדפים והמקררים שבהם היין רשום."
+        : n + " שורות, " + total(picked.flat()) + " בקבוקים. כולם יירשמו תחת השם הזה, בכל המדפים והמקררים."),
       names.length > 1 ? el("div", { class: "row names" }, names.map((nm) => el("button", { type: "button", class: m.name === nm ? "primary" : "", onclick: () => { m.name = nm; m.touched = true; render(); } }, nm))) : null,
       el("label", null, "שם היין", el("input", { value: m.name, maxLength: 80, oninput: (e) => { m.name = e.target.value; m.touched = true; } })),
       el("label", null, "בציר", el("input", { inputMode: "numeric", value: m.vintage, placeholder: "בלי בציר", oninput: (e) => { m.vintage = e.target.value; m.touched = true; } })),
       vints.length > 1 ? el("p", { class: "warn" }, "בחרת שורות עם בצירים שונים (" + vints.map((v) => v || "בלי בציר").join(", ") + "). כולן יקבלו את הבציר שכתוב כאן.") : null,
       m.err ? el("p", { class: "warn" }, m.err) : null,
       el("div", { class: "row" },
-        el("button", { type: "button", class: "primary grow", disabled: busy, onclick: doMerge }, "אחד " + n + " שורות"),
-        el("button", { type: "button", onclick: () => { m.step = "pick"; m.err = ""; render(); } }, "חזרה"),
+        el("button", { type: "button", class: "primary grow", disabled: busy, onclick: doMerge }, m.single ? "שמור" : "אחד " + n + " שורות"),
+        m.single ? null : el("button", { type: "button", onclick: () => { m.step = "pick"; m.err = ""; render(); } }, "חזרה"),
         cancel));
   }
   async function doMerge() {
@@ -408,8 +416,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     const count = m.keys.length;
     const ids = docs.filter((d) => m.keys.includes(keyOf(d))).map((d) => d.id);
     m.err = "";
-    const ok = await change([{ kind: "rename", ids, wine, vintage }], "אוחדו " + count + " שורות לשורה אחת: " + wine + (vintage ? " " + vintage : "") + ".");
-    if (ok) merge = null; else m.err = "האיחוד לא בוצע. ההסבר מופיע בראש המסך.";
+    const ok = await change([{ kind: "rename", ids, wine, vintage }], (m.single ? "השם תוקן: " : "אוחדו " + count + " שורות לשורה אחת: ") + wine + (vintage ? " " + vintage : "") + ".");
+    if (ok) merge = null; else m.err = "השינוי לא בוצע. ההסבר מופיע בראש המסך.";
     render();
   }
 
@@ -578,6 +586,13 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     if (heard) box.append(el("p", { class: "heard" }, "שמעתי: ״" + heard + "״"));
     plan.forEach((row, i) => {
       const drop = el("button", { type: "button", class: "quiet", onclick: () => { plan.splice(i, 1); if (!plan.length) plan = null; renderPlan(); } }, "הסר");
+      // "תקן" turns a line into fields for the name, vintage and quantity that were understood from the recording
+      const fixBtn = (it) => el("button", { type: "button", class: "quiet", "aria-label": "תקן את " + label(it), onclick: () => { it.edit = true; renderPlan(); } }, "תקן");
+      const fixFields = (it) => el("div", { class: "fix" },
+        el("input", { value: it.wine, maxLength: 80, "aria-label": "שם היין", oninput: (e) => { it.wine = e.target.value; } }),
+        el("input", { inputMode: "numeric", value: it.vintage || "", placeholder: "בציר", "aria-label": "בציר", oninput: (e) => { it.vintage = vintageOf(e.target.value); } }),
+        el("input", { inputMode: "numeric", value: it.qty, placeholder: "כמות", "aria-label": "כמות", oninput: (e) => { it.qty = Math.min(posInt(e.target.value) || 1, 999); } }),
+        el("button", { type: "button", onclick: () => { it.edit = false; it.wine = it.wine.replace(/\s+/g, " ").trim().slice(0, 80); renderPlan(); } }, "סיום"));
       const locEdit = () => (row.fridge === 0
         ? el("div", { class: "loc-edit" }, el("span", null, OUT),
             el("button", { type: "button", class: "quiet", onclick: () => { row.fridge = last.fridge || null; row.shelf = last.shelf || null; row.mode = null; renderPlan(); } }, "שנה למקרר ומדף"))
@@ -598,7 +613,9 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
         body = [
           el("div", { class: "plan-head" }, el("strong", null, !there ? (outside ? "זה מה שיש " + OUT : "זה מה שיש במדף") : row.mode === "add" ? "הוספה לרישום הקיים" : row.mode === "replace" ? "החלפת הרישום הקיים" : "מה שנאמר:"), drop),
           locEdit(),
-          el("ul", null, row.items.length ? row.items.map((it) => el("li", null, it.qty + " × " + label(it))) : el("li", null, outside ? "אין שם בקבוקים" : "המדף ריק")),
+          el("ul", null, row.items.length
+            ? row.items.map((it) => (it.edit ? el("li", null, fixFields(it)) : el("li", null, el("span", null, it.qty + " × " + label(it)), fixBtn(it))))
+            : el("li", null, outside ? "אין שם בקבוקים" : "המדף ריק")),
           there ? el("div", { class: "choose" },
             el("p", { class: row.mode ? "hint" : "warn" }, (outside ? OUT + " כבר רשומים " : "במדף הזה כבר רשומים ") + there + " בקבוקים: " + old.map((d) => d.qty + " × " + label(d)).join(", ") + ". מה לעשות איתם?"),
             el("div", { class: "row" },
@@ -609,7 +626,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
         ];
       } else if (row.kind === "add") {
         const cap = capOf(row.fridge, row.shelf), after = usedIn(row.fridge, row.shelf) + row.qty;
-        body = [el("div", { class: "plan-head" }, el("strong", null, "הוספה: " + row.qty + " × " + label(row)), drop), locEdit(),
+        body = [el("div", { class: "plan-head" }, el("strong", null, "הוספה: " + row.qty + " × " + label(row)), el("div", { class: "item-actions" }, row.edit ? null : fixBtn(row), drop)),
+          row.edit ? fixFields(row) : null, locEdit(),
           cap && after > cap ? el("p", { class: "warn" }, "במדף הזה הוגדרו " + cap + " מקומות, ואחרי ההוספה יהיו בו " + after + " בקבוקים.") : null];
       } else {
         body = [el("div", { class: "plan-head" }, el("strong", null, "הוצאה: " + row.qty + " × " + label(row)), drop)];
@@ -631,6 +649,9 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     for (const r of plan) {
       if (r.kind !== "remove" && r.fridge !== 0 && !(r.fridge && r.shelf)) { say("חסר מספר מקרר או מדף באחת השורות.", true); return; }
       if (r.kind === "remove" && !r.chosen) { say("יש יין להוצאה שלא נמצא במלאי. הסר את השורה.", true); return; }
+      const named = r.kind === "set" ? r.items : r.kind === "add" ? [r] : [];
+      for (const it of named) { it.wine = String(it.wine || "").replace(/\s+/g, " ").trim().slice(0, 80); it.edit = false; }
+      if (named.some((it) => !it.wine)) { renderPlan(); say("יש שורה בלי שם יין. תקן אותה או הסר אותה.", true); return; }
       if (r.kind === "set" && !r.mode && usedIn(r.fridge, r.shelf)) { renderPlan(); say("באחד המדפים כבר רשומים בקבוקים. בחר אם להוסיף אליהם או להחליף אותם.", true); return; }
     }
     const rows = plan;
@@ -729,7 +750,13 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
             ? el("div", { class: "locs" }, g.flatMap((d) => [
                 el("div", { class: "item" }, el("div", { class: "where-line" }, locLabel(d.fridge, d.shelf)),
                   el("div", { class: "item-actions" }, stepper(d), askBtn("d:" + d.id, "מחק", "מחק את כל " + label(d) + " " + fromLoc(d.fridge, d.shelf)))),
-                removeLine(d)]))
+                removeLine(d)]),
+                el("button", { type: "button", class: "quiet merge-start", onclick: (e) => {
+                  e.stopPropagation();
+                  merge = { step: "name", single: true, keys: [k], name: g[0].wine, vintage: g[0].vintage ? String(g[0].vintage) : "", touched: true, err: "" };
+                  openKey = null; ask = null; render();
+                  window.scrollTo({ top: $("list").offsetTop - 12, behavior: "smooth" });
+                } }, "תיקון שם או בציר"))
             : el("div", { class: "where" }, g.map((d) => locLabel(d.fridge, d.shelf) + " ×" + d.qty).join("  |  "))));
       }
       list.append(wrap);
@@ -853,7 +880,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
 
   // The host lets browsers keep this page for a while, and a phone can keep the app open for days.
   // Fetch a fresh copy; when it carries a newer version, reload once so nobody stays on an old screen.
-  const VERSION = "2026-11-29.9";
+  const VERSION = "2026-11-29.10";
   let checkedAt = 0;
   async function checkUpdate() {
     if (Date.now() - checkedAt < 10 * 60 * 1000) return;
