@@ -92,6 +92,16 @@ details summary { cursor: pointer; color: var(--muted); font-size: .92rem; paddi
 .stepper button { min-height: 36px; width: 36px; padding: 0; font-size: 1.1rem; line-height: 1; }
 .stepper b { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
 
+.fridge-head h2 small { color: var(--muted); font-size: .8rem; font-weight: 400; font-family: var(--body); margin-inline-start: 8px; }
+.fridge-actions { display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; margin-top: -10px; }
+.rack i.free { background: transparent; box-shadow: none; border: 1px dashed var(--muted); }
+.places { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.places strong { font-size: 1.05rem; }
+.places span { color: var(--muted); font-size: .92rem; }
+.settings { display: flex; flex-direction: column; gap: 10px; background: var(--wine-soft); border-radius: 12px; padding: 12px; }
+.settings label { display: flex; flex-direction: column; gap: 4px; font-size: .86rem; color: var(--muted); min-width: 0; }
+.caps { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+
 .danger { color: var(--danger); }
 button.danger:not(.quiet) { border-color: var(--danger); font-weight: 700; }
 .confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--wine-soft); border-radius: 12px; padding: 10px 12px; font-size: .92rem; }
@@ -211,6 +221,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       throw new Error(out.error);
     }
     if (typeof out.name === "string") showName(out.name);
+    if (Array.isArray(out.fridges)) setFridges(out.fridges);
     return out.result;
   };
   // the server sends a friend's name with the stock (empty for the owner); kept on this device so the greeting shows at once
@@ -228,6 +239,9 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   let last = store.get("last") || { fridge: null, shelf: null };
   let plan = null, heard = "";
   let ask = null, openKey = null;
+  // fridge settings from the server: [{fridge, name, shelves: [places in shelf 1, shelf 2, ...]}]; a shelf with no number set is null
+  let fridges = [];
+  let draft = null; // the fridge settings being edited: {fridge, isNew, name, count, caps, err}
 
   const norm = (s) => String(s || "").replace(/["'״׳`]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   const keyOf = (d) => norm(d.wine) + "|" + (d.vintage || "");
@@ -235,8 +249,30 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   const posInt = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) && n > 0 ? n : null; };
   const vintageOf = (v) => { const n = posInt(v); return n == null ? null : fullYear(n); };
   const label = (d) => d.wine + (d.vintage ? " " + d.vintage : "");
-  const locLabel = (f, s) => "מקרר " + f + " · מדף " + s;
   const total = (arr) => arr.reduce((a, d) => a + (d.qty || 0), 0);
+  const cfgOf = (f) => fridges.find((c) => c.fridge === f) || null;
+  const fName = (f) => { const c = cfgOf(f); return c && c.name ? c.name : "מקרר " + f; };
+  const locLabel = (f, s) => fName(f) + " · מדף " + s;
+  const capOf = (f, s) => { const c = cfgOf(f); return (c && c.shelves[s - 1]) || null; };
+  const usedIn = (f, s) => total(docs.filter((d) => d.fridge === f && d.shelf === s));
+  const sumOf = (arr, k) => arr.reduce((a, p) => a + p[k], 0);
+  // every shelf that has a number of places set: how many are taken and how many are free
+  function places() {
+    const out = [];
+    for (const c of fridges) c.shelves.forEach((cap, i) => {
+      if (!cap) return;
+      const used = usedIn(c.fridge, i + 1);
+      out.push({ fridge: c.fridge, shelf: i + 1, cap, used, free: Math.max(0, cap - used) });
+    });
+    return out;
+  }
+  function setFridges(list) {
+    fridges = (Array.isArray(list) ? list : []).map((c) => ({
+      fridge: posInt(c && c.fridge), name: String((c && c.name) || "").trim().slice(0, 30),
+      shelves: (Array.isArray(c && c.shelves) ? c.shelves : []).slice(0, 40).map((v) => posInt(v)),
+    })).filter((c) => c.fridge).sort((a, b) => a.fridge - b.fridge);
+    store.set("fridges", fridges);
+  }
   function say(text, isErr) { const m = $("msg"); m.textContent = text || ""; m.classList.toggle("err", !!isErr); }
   function setLast(f, s) { last = { fridge: f, shelf: s }; store.set("last", last); $("m-fridge").value = f; $("m-shelf").value = s; }
 
@@ -258,6 +294,55 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   function showSaved() {
     const saved = store.get("stock");
     if (Array.isArray(saved)) { docs = saved; state = "ready"; } else state = "loading";
+    setFridges(store.get("fridges"));
+  }
+
+  // ---------- fridge settings ----------
+  function openSettings(f, isNew) {
+    const c = cfgOf(f);
+    const caps = c ? c.shelves.map((v) => (v ? String(v) : "")) : [];
+    const seen = docs.filter((d) => d.fridge === f).reduce((m, d) => Math.max(m, d.shelf), 0);
+    while (caps.length < Math.min(seen, 40)) caps.push(""); // shelves that already hold bottles
+    draft = { fridge: f, isNew: !!isNew, name: c ? c.name : "", count: caps.length ? String(caps.length) : "", caps, err: "" };
+    ask = null; render();
+  }
+  // The inputs write straight into the draft, so a redraw of the page keeps what was typed.
+  function settingsForm() {
+    const d = draft;
+    const capsBox = el("div", { class: "caps" });
+    const fillAll = el("button", { type: "button", class: "quiet", onclick: () => { d.caps = d.caps.map(() => d.caps[0]); drawCaps(); } }, "אותו מספר כמו במדף 1 בכל המדפים");
+    function drawCaps() {
+      const n = Math.min(posInt(d.count) || 0, 40);
+      while (d.caps.length < n) d.caps.push(d.caps.length ? d.caps[d.caps.length - 1] : "");
+      capsBox.replaceChildren(...d.caps.slice(0, n).map((v, i) => el("label", null, "מדף " + (i + 1),
+        el("input", { inputMode: "numeric", value: v, placeholder: "מקומות", oninput: (e) => { d.caps[i] = e.target.value; } }))));
+      capsBox.hidden = !n; capsHint.hidden = !n; fillAll.hidden = n < 2;
+    }
+    const capsHint = el("p", { class: "hint" }, "כמה בקבוקים נכנסים בכל מדף:");
+    const form = el("form", { class: "settings", onsubmit: (e) => { e.preventDefault(); saveSettings(); } },
+      d.isNew ? el("label", null, "מספר המקרר", el("input", { inputMode: "numeric", value: d.fridge || "", oninput: (e) => { d.fridge = posInt(e.target.value); } })) : null,
+      el("label", null, "שם המקרר", el("input", { value: d.name, maxLength: 30, placeholder: "למשל: סלון, מרתף, מקרר לבנים", oninput: (e) => { d.name = e.target.value; } })),
+      el("label", null, "כמה מדפים יש במקרר", el("input", { inputMode: "numeric", value: d.count, oninput: (e) => { d.count = e.target.value; drawCaps(); } })),
+      capsHint, capsBox, fillAll,
+      d.err ? el("p", { class: "warn" }, d.err) : null,
+      el("div", { class: "row" },
+        el("button", { type: "submit", class: "primary grow", disabled: busy }, "שמור"),
+        el("button", { type: "button", onclick: () => { draft = null; render(); } }, "בטל")));
+    drawCaps();
+    return form;
+  }
+  async function saveSettings() {
+    const d = draft;
+    if (!d || busy) return;
+    const f = posInt(d.fridge);
+    if (!f) { d.err = "חסר מספר מקרר."; render(); return; }
+    if (d.isNew && (cfgOf(f) || docs.some((x) => x.fridge === f))) { d.err = "מקרר " + f + " כבר קיים. ערוך אותו בכפתור ״הגדרות״ שלו."; render(); return; }
+    const n = Math.min(posInt(d.count) || 0, 40);
+    const shelves = d.caps.slice(0, n).map((v) => { const c = posInt(v); return c && c < 1000 ? c : null; });
+    busy = true; d.err = ""; render();
+    try { setFridges(await server("saveFridge", { fridge: f, name: d.name.replace(/\s+/g, " ").trim().slice(0, 30), shelves })); draft = null; }
+    catch (e) { d.err = errText(e); }
+    finally { busy = false; render(); }
   }
 
   // ---------- export ----------
@@ -271,8 +356,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
     const rows = docs.slice().sort((a, b) => a.fridge - b.fridge || a.shelf - b.shelf || a.wine.localeCompare(b.wine, "he"));
-    const lines = [["מקרר", "מדף", "יין", "בציר", "כמות במדף", "סך הכול מהיין"]]
-      .concat(rows.map((d) => [d.fridge, d.shelf, d.wine, d.vintage || "", d.qty, totals[keyOf(d)]]));
+    const lines = [["מקרר", "שם המקרר", "מדף", "יין", "בציר", "כמות במדף", "סך הכול מהיין"]]
+      .concat(rows.map((d) => [d.fridge, (cfgOf(d.fridge) || {}).name || "", d.shelf, d.wine, d.vintage || "", d.qty, totals[keyOf(d)]]));
     return "﻿" + lines.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
   }
   async function exportStock() {
@@ -436,9 +521,13 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
           locEdit(),
           el("ul", null, row.items.length ? row.items.map((it) => el("li", null, it.qty + " × " + label(it))) : el("li", null, "המדף ריק")),
           there ? el("p", { class: "warn" }, "הרישום הקודם של המדף (" + there + " בקבוקים) יוחלף.") : null,
+          capOf(row.fridge, row.shelf) && total(row.items) > capOf(row.fridge, row.shelf)
+            ? el("p", { class: "warn" }, "במדף הזה הוגדרו " + capOf(row.fridge, row.shelf) + " מקומות, וברשימה יש " + total(row.items) + " בקבוקים.") : null,
         ];
       } else if (row.kind === "add") {
-        body = [el("div", { class: "plan-head" }, el("strong", null, "הוספה: " + row.qty + " × " + label(row)), drop), locEdit()];
+        const cap = capOf(row.fridge, row.shelf), after = usedIn(row.fridge, row.shelf) + row.qty;
+        body = [el("div", { class: "plan-head" }, el("strong", null, "הוספה: " + row.qty + " × " + label(row)), drop), locEdit(),
+          cap && after > cap ? el("p", { class: "warn" }, "במדף הזה הוגדרו " + cap + " מקומות, ואחרי ההוספה יהיו בו " + after + " בקבוקים.") : null];
       } else {
         body = [el("div", { class: "plan-head" }, el("strong", null, "הוצאה: " + row.qty + " × " + label(row)), drop)];
         if (!row.cands.length) body.push(el("p", { class: "warn" }, "היין הזה לא נמצא במלאי. הסר את השורה או הקלט שוב."));
@@ -479,25 +568,28 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     else if (state === "locked") $("summary").textContent = "נדרש קוד גישה.";
     else if (state === "error") $("summary").textContent = "לא הצלחתי לקרוא את המלאי. רענן את הדף.";
     else {
-      const wines = new Set(docs.map(keyOf)).size, fridges = new Set(docs.map((d) => d.fridge)).size;
-      $("summary").textContent = total(docs) + " בקבוקים · " + wines + " יינות · " + fridges + " מקררים" + (syncing ? " · מתעדכן…" : "");
+      const wines = new Set(docs.map(keyOf)).size;
+      const known = new Set(docs.map((d) => d.fridge)); fridges.forEach((c) => known.add(c.fridge));
+      const pl = places();
+      $("summary").textContent = total(docs) + " בקבוקים · " + wines + " יינות · " + known.size + " מקררים"
+        + (pl.length ? " · " + sumOf(pl, "free") + " מקומות פנויים" : "") + (syncing ? " · מתעדכן…" : "");
     }
     $("wines").replaceChildren(...[...new Set(docs.map((d) => d.wine))].map((w) => el("option", { value: w })));
     const pk = $("plan-ok"); if (pk) pk.disabled = busy;
 
     list.replaceChildren();
     if (state !== "ready") return;
+    const q = norm($("q").value);
+    const shown = q ? docs.filter((d) => norm(label(d)).includes(q)) : docs;
+    if (q && !shown.length) { list.append(el("div", { class: "empty" }, "אין יין שמתאים לחיפוש.")); return; }
     if (!docs.length) {
       list.append(el("div", { class: "empty" },
         el("strong", null, "עדיין אין בקבוקים רשומים"),
         el("span", null, "פתח מקרר, עמוד מול מדף, לחץ על הקלט עדכון ואמור משהו כמו:"),
         el("q", null, "אני במקרר 1 מדף 3 וזה המלאי שלו: 3 ירדן קברנה 14 ו-1 קצרין"),
         el("span", null, "אחרי שתאשר, המדף יופיע כאן והסיכום הכללי יתעדכן לבד.")));
-      return;
+      if (view === "all") return; // the fridge view still shows the fridges that were set up, and the button to add one
     }
-    const q = norm($("q").value);
-    const shown = q ? docs.filter((d) => norm(label(d)).includes(q)) : docs;
-    if (!shown.length) { list.append(el("div", { class: "empty" }, "אין יין שמתאים לחיפוש.")); return; }
 
     const stepper = (d) => el("div", { class: "stepper" },
       el("button", { type: "button", disabled: busy, "aria-label": "הוצא בקבוק אחד " + label(d), onclick: (e) => { e.stopPropagation(); change([{ kind: "remove", id: d.id, qty: 1 }]); } }, "−"),
@@ -535,26 +627,56 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       }
       list.append(wrap);
     } else {
-      for (const f of [...new Set(shown.map((d) => d.fridge))].sort((a, b) => a - b)) {
+      // Without a search, the view also shows fridges and shelves that were set up but hold nothing, so free places are visible.
+      const pl = q ? [] : places();
+      const ids = new Set(shown.map((d) => d.fridge));
+      if (!q) fridges.forEach((c) => ids.add(c.fridge));
+      if (!q && ids.size) {
+        list.append(pl.length
+          ? el("div", { class: "places" },
+              el("strong", null, sumOf(pl, "free") + " מקומות פנויים מתוך " + sumOf(pl, "cap")),
+              [...new Set(pl.map((p) => p.fridge))].map((f) => {
+                const mine = pl.filter((p) => p.fridge === f), open = mine.filter((p) => p.free > 0);
+                return el("span", null, fName(f) + ": " + (open.length
+                  ? sumOf(mine, "free") + " פנויים (" + open.map((p) => "מדף " + p.shelf + ": " + p.free).join(", ") + ")" : "אין מקום פנוי"));
+              }))
+          : el("div", { class: "places" }, el("span", null, "כדי לראות כמה מקומות פנויים ואיפה, לחץ על ״הגדרות״ במקרר והגדר כמה מדפים יש בו וכמה בקבוקים נכנסים בכל מדף.")));
+      }
+      for (const f of [...ids].sort((a, b) => a - b)) {
+        const cfg = cfgOf(f);
         const inF = shown.filter((d) => d.fridge === f);
         const allF = docs.filter((d) => d.fridge === f);
+        const fp = pl.filter((p) => p.fridge === f);
         const fKey = "f:" + f;
         const card = el("section", { class: "fridge" },
-          el("div", { class: "fridge-head" }, el("h2", null, "מקרר " + f), el("span", null, total(inF) + " בקבוקים"), askBtn(fKey, "איפוס מקרר", "איפוס מקרר " + f)),
-          ask === fKey ? confirmBar("למחוק את כל " + total(allF) + " הבקבוקים שרשומים במקרר " + f + "?",
-            [...new Set(allF.map((d) => d.shelf))].map((s) => ({ kind: "set", fridge: f, shelf: s, items: [] })), "מקרר " + f + " אופס.") : null);
-        for (const s of [...new Set(inF.map((d) => d.shelf))].sort((a, b) => a - b)) {
+          el("div", { class: "fridge-head" },
+            el("h2", null, fName(f), cfg && cfg.name ? el("small", null, "מקרר " + f) : null),
+            el("span", null, total(inF) + " בקבוקים" + (fp.length ? " · " + sumOf(fp, "free") + " פנויים" : ""))),
+          el("div", { class: "fridge-actions" },
+            el("button", { type: "button", class: "quiet", "aria-label": "הגדרות של " + fName(f), onclick: () => openSettings(f, false) }, "הגדרות"),
+            allF.length ? askBtn(fKey, "איפוס מקרר", "איפוס " + fName(f)) : null),
+          draft && !draft.isNew && draft.fridge === f ? settingsForm() : null,
+          ask === fKey ? confirmBar("למחוק את כל " + total(allF) + " הבקבוקים שרשומים ב" + fName(f) + "?",
+            [...new Set(allF.map((d) => d.shelf))].map((s) => ({ kind: "set", fridge: f, shelf: s, items: [] })), fName(f) + " אופס.") : null);
+        const shelves = new Set(inF.map((d) => d.shelf));
+        if (!q && cfg) cfg.shelves.forEach((_, i) => shelves.add(i + 1));
+        for (const s of [...shelves].sort((a, b) => a - b)) {
           const items = inF.filter((d) => d.shelf === s).sort((a, b) => a.wine.localeCompare(b.wine, "he"));
           const allS = allF.filter((d) => d.shelf === s);
           const sKey = "s:" + f + ":" + s;
           const n = total(items);
+          const cap = q ? null : capOf(f, s);
           const rack = el("div", { class: "rack", "aria-hidden": "true" });
-          for (let i = 0; i < Math.min(n, 30); i++) rack.append(el("i"));
+          for (let i = 0; i < Math.min(n, 40); i++) rack.append(el("i"));
+          if (cap) for (let i = n; i < Math.min(cap, 40); i++) rack.append(el("i", { class: "free" }));
+          const status = !cap ? null
+            : n > cap ? el("span", { class: "danger" }, " · חריגה של " + (n - cap))
+            : el("span", null, n === cap ? " · מלא" : " · " + (cap - n) + " פנויים");
           card.append(el("div", { class: "shelf" },
-            el("div", { class: "shelf-head" }, el("h3", null, "מדף " + s + " · " + n + " בקבוקים"),
+            el("div", { class: "shelf-head" }, el("h3", null, "מדף " + s + " · " + (cap ? n + " מתוך " + cap : n + " בקבוקים"), status),
               el("div", { class: "item-actions" },
                 el("button", { type: "button", class: "quiet", onclick: () => { setLast(f, s); say("המיקום הנוכחי: " + locLabel(f, s) + ". עכשיו אפשר לעדכן בלי לציין מקרר ומדף."); } }, "אני כאן"),
-                askBtn(sKey, "איפוס מדף", "איפוס מדף " + s + " במקרר " + f))),
+                allS.length ? askBtn(sKey, "איפוס מדף", "איפוס מדף " + s + " ב" + fName(f)) : null)),
             ask === sKey ? confirmBar("למחוק את כל " + total(allS) + " הבקבוקים שרשומים ב" + locLabel(f, s) + "?", [{ kind: "set", fridge: f, shelf: s, items: [] }], locLabel(f, s) + " אופס.") : null,
             rack,
             items.flatMap((d) => [
@@ -564,6 +686,11 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
               removeLine(d)])));
         }
         list.append(card);
+      }
+      if (!q) {
+        list.append(draft && draft.isNew
+          ? el("section", { class: "fridge" }, el("h2", null, "מקרר חדש"), settingsForm())
+          : el("button", { type: "button", onclick: () => openSettings(Math.max(0, ...ids) + 1, true) }, "הוספת מקרר"));
       }
     }
   }
@@ -600,7 +727,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
 
   // The host lets browsers keep this page for a while, and a phone can keep the app open for days.
   // Fetch a fresh copy; when it carries a newer version, reload once so nobody stays on an old screen.
-  const VERSION = "2026-11-29.5";
+  const VERSION = "2026-11-29.6";
   let checkedAt = 0;
   async function checkUpdate() {
     if (Date.now() - checkedAt < 10 * 60 * 1000) return;
@@ -620,7 +747,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   $("key-save").addEventListener("click", () => {
     const k = readKey($("key").value);
     if (!k) return;
-    token = k; store.set("k", k); showName("");
+    token = k; store.set("k", k); showName(""); setFridges([]); draft = null;
     $("gate").hidden = true; $("composer").hidden = false; state = "loading";
     render(); refresh();
   });
