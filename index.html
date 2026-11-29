@@ -90,6 +90,17 @@ details summary { cursor: pointer; color: var(--muted); font-size: .92rem; paddi
 .stepper button { min-height: 36px; width: 36px; padding: 0; font-size: 1.1rem; line-height: 1; }
 .stepper b { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
 
+.danger { color: var(--danger); }
+button.danger:not(.quiet) { border-color: var(--danger); font-weight: 700; }
+.confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--wine-soft); border-radius: 12px; padding: 10px 12px; font-size: .92rem; }
+.confirm span { flex: 1; min-width: 150px; }
+.confirm button { min-height: 40px; padding: 6px 14px; }
+.item-actions { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
+.fridge-head h2 { flex: 1; }
+.wine { cursor: pointer; }
+.wine .locs { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
+.where-line { color: var(--muted); font-size: .92rem; }
+
 .empty { border: 1px dashed var(--line); border-radius: 16px; padding: 20px; color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
 .empty strong { color: var(--ink); }
 .empty q { display: block; color: var(--ink); quotes: "״" "״"; }
@@ -199,6 +210,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   let view = store.get("view") === "fridges" ? "fridges" : "all";
   let last = store.get("last") || { fridge: null, shelf: null };
   let plan = null, heard = "";
+  let ask = null, openKey = null;
 
   const norm = (s) => String(s || "").replace(/["'״׳`]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   const keyOf = (d) => norm(d.wine) + "|" + (d.vintage || "");
@@ -432,6 +444,20 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     const shown = q ? docs.filter((d) => norm(label(d)).includes(q)) : docs;
     if (!shown.length) { list.append(el("div", { class: "empty" }, "אין יין שמתאים לחיפוש.")); return; }
 
+    const stepper = (d) => el("div", { class: "stepper" },
+      el("button", { type: "button", disabled: busy, "aria-label": "הוצא בקבוק אחד " + label(d), onclick: (e) => { e.stopPropagation(); change([{ kind: "remove", id: d.id, qty: 1 }]); } }, "−"),
+      el("b", null, String(d.qty)),
+      el("button", { type: "button", disabled: busy, "aria-label": "הוסף בקבוק אחד " + label(d), onclick: (e) => { e.stopPropagation(); change([{ kind: "add", fridge: d.fridge, shelf: d.shelf, wine: d.wine, vintage: d.vintage, qty: 1 }]); } }, "+"));
+    // deleting asks once, in the page, before anything is removed
+    const askBtn = (key, text, aria) => el("button", { type: "button", class: "quiet danger", "aria-label": aria || text, onclick: (e) => { e.stopPropagation(); ask = key; render(); } }, text);
+    const confirmBar = (text, plan, okText) => el("div", { class: "confirm" },
+      el("span", null, text),
+      el("button", { type: "button", class: "danger", disabled: busy, onclick: (e) => { e.stopPropagation(); ask = null; change(plan, okText); } }, "כן, מחק"),
+      el("button", { type: "button", onclick: (e) => { e.stopPropagation(); ask = null; render(); } }, "בטל"));
+    const removeLine = (d) => (ask === "d:" + d.id
+      ? confirmBar("למחוק את כל " + d.qty + " הבקבוקים של " + label(d) + " מ" + locLabel(d.fridge, d.shelf) + "?", [{ kind: "remove", id: d.id, qty: d.qty }], "נמחק: " + label(d) + ".")
+      : null);
+
     if (view === "all") {
       const groups = new Map();
       for (const d of shown) { const k = keyOf(d); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(d); }
@@ -439,32 +465,48 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       const wrap = el("div");
       for (const g of sorted) {
         g.sort((a, b) => a.fridge - b.fridge || a.shelf - b.shelf);
-        wrap.append(el("div", { class: "wine" },
+        const k = keyOf(g[0]), open = openKey === k;
+        const toggle = () => { openKey = open ? null : k; ask = null; render(); };
+        wrap.append(el("div", { class: "wine", role: "button", tabIndex: 0, "aria-expanded": String(open),
+            onclick: toggle, onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(); } } },
           el("div", { class: "name" }, g[0].wine, g[0].vintage ? el("span", { class: "vint" }, String(g[0].vintage)) : null),
           el("div", { class: "total" }, String(total(g))),
-          el("div", { class: "where" }, g.map((d) => locLabel(d.fridge, d.shelf) + " ×" + d.qty).join("  |  "))));
+          open
+            ? el("div", { class: "locs" }, g.flatMap((d) => [
+                el("div", { class: "item" }, el("div", { class: "where-line" }, locLabel(d.fridge, d.shelf)),
+                  el("div", { class: "item-actions" }, stepper(d), askBtn("d:" + d.id, "מחק", "מחק את כל " + label(d) + " מ" + locLabel(d.fridge, d.shelf)))),
+                removeLine(d)]))
+            : el("div", { class: "where" }, g.map((d) => locLabel(d.fridge, d.shelf) + " ×" + d.qty).join("  |  "))));
       }
       list.append(wrap);
     } else {
       for (const f of [...new Set(shown.map((d) => d.fridge))].sort((a, b) => a - b)) {
         const inF = shown.filter((d) => d.fridge === f);
+        const allF = docs.filter((d) => d.fridge === f);
+        const fKey = "f:" + f;
         const card = el("section", { class: "fridge" },
-          el("div", { class: "fridge-head" }, el("h2", null, "מקרר " + f), el("span", null, total(inF) + " בקבוקים")));
+          el("div", { class: "fridge-head" }, el("h2", null, "מקרר " + f), el("span", null, total(inF) + " בקבוקים"), askBtn(fKey, "איפוס מקרר", "איפוס מקרר " + f)),
+          ask === fKey ? confirmBar("למחוק את כל " + total(allF) + " הבקבוקים שרשומים במקרר " + f + "?",
+            [...new Set(allF.map((d) => d.shelf))].map((s) => ({ kind: "set", fridge: f, shelf: s, items: [] })), "מקרר " + f + " אופס.") : null);
         for (const s of [...new Set(inF.map((d) => d.shelf))].sort((a, b) => a - b)) {
           const items = inF.filter((d) => d.shelf === s).sort((a, b) => a.wine.localeCompare(b.wine, "he"));
+          const allS = allF.filter((d) => d.shelf === s);
+          const sKey = "s:" + f + ":" + s;
           const n = total(items);
           const rack = el("div", { class: "rack", "aria-hidden": "true" });
           for (let i = 0; i < Math.min(n, 30); i++) rack.append(el("i"));
           card.append(el("div", { class: "shelf" },
             el("div", { class: "shelf-head" }, el("h3", null, "מדף " + s + " · " + n + " בקבוקים"),
-              el("button", { type: "button", class: "quiet", onclick: () => { setLast(f, s); say("המיקום הנוכחי: " + locLabel(f, s) + ". עכשיו אפשר להקליט בלי לציין מקרר ומדף."); } }, "אני כאן")),
+              el("div", { class: "item-actions" },
+                el("button", { type: "button", class: "quiet", onclick: () => { setLast(f, s); say("המיקום הנוכחי: " + locLabel(f, s) + ". עכשיו אפשר לעדכן בלי לציין מקרר ומדף."); } }, "אני כאן"),
+                askBtn(sKey, "איפוס מדף", "איפוס מדף " + s + " במקרר " + f))),
+            ask === sKey ? confirmBar("למחוק את כל " + total(allS) + " הבקבוקים שרשומים ב" + locLabel(f, s) + "?", [{ kind: "set", fridge: f, shelf: s, items: [] }], locLabel(f, s) + " אופס.") : null,
             rack,
-            items.map((d) => el("div", { class: "item" },
-              el("div", { class: "name" }, d.wine, d.vintage ? el("span", { class: "vint" }, String(d.vintage)) : null),
-              el("div", { class: "stepper" },
-                el("button", { type: "button", disabled: busy, "aria-label": "הוצא בקבוק " + label(d), onclick: () => change([{ kind: "remove", id: d.id, qty: 1 }]) }, "−"),
-                el("b", null, String(d.qty)),
-                el("button", { type: "button", disabled: busy, "aria-label": "הוסף בקבוק " + label(d), onclick: () => change([{ kind: "add", fridge: d.fridge, shelf: d.shelf, wine: d.wine, vintage: d.vintage, qty: 1 }]) }, "+"))))));
+            items.flatMap((d) => [
+              el("div", { class: "item" },
+                el("div", { class: "name" }, d.wine, d.vintage ? el("span", { class: "vint" }, String(d.vintage)) : null),
+                el("div", { class: "item-actions" }, stepper(d), askBtn("d:" + d.id, "מחק", "מחק את כל " + label(d) + " מהמדף"))),
+              removeLine(d)])));
         }
         list.append(card);
       }
