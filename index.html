@@ -84,6 +84,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: .92rem; paddi
 .list { display: flex; flex-direction: column; gap: 12px; }
 .wine { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
 .name { font-weight: 500; overflow-wrap: anywhere; }
+.winery { display: block; color: var(--muted); font-size: .82rem; font-weight: 400; }
 .vint { color: var(--muted); font-variant-numeric: tabular-nums; margin-inline-start: 6px; font-weight: 400; }
 .wine .total { font-family: var(--display); font-weight: 700; font-size: 1.5rem; line-height: 1; color: var(--wine); font-variant-numeric: tabular-nums; }
 .wine .where { grid-column: 1 / -1; color: var(--muted); font-size: .86rem; }
@@ -192,6 +193,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       <button class="primary wide" type="submit">הוסף למלאי</button>
     </form>
     <datalist id="wines"></datalist>
+    <datalist id="wineries"></datalist>
   </details>
 
   <div class="export">
@@ -270,6 +272,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   const posInt = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) && n > 0 ? n : null; };
   const vintageOf = (v) => { const n = posInt(v); return n == null ? null : fullYear(n); };
   const label = (d) => d.wine + (d.vintage ? " " + d.vintage : "");
+  // the winery belongs to the wine, so any row of the wine that has it speaks for all of them
+  const wineryOf = (rows) => { const d = rows.find((x) => x.winery); return d ? d.winery : ""; };
   const total = (arr) => arr.reduce((a, d) => a + (d.qty || 0), 0);
   const cfgOf = (f) => fridges.find((c) => c.fridge === f) || null;
   const fName = (f) => { const c = cfgOf(f); return c && c.name ? c.name : "מקרר " + f; };
@@ -391,15 +395,19 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
           cancel));
     }
     if (!m.touched) { const top = picked.slice().sort((a, b) => total(b) - total(a))[0][0]; m.name = top.wine; m.vintage = top.vintage ? String(top.vintage) : ""; }
+    if (m.winery == null) m.winery = wineryOf(picked.flat());
+    const wineryInput = el("input", { value: m.winery, maxLength: 60, placeholder: "לא חובה", oninput: (e) => { m.winery = e.target.value; } });
+    wineryInput.setAttribute("list", "wineries"); // suggestions: the wineries already in the stock
     const names = [...new Set(picked.map((g) => g[0].wine))];
     const vints = [...new Set(picked.map((g) => g[0].vintage || 0))];
     return el("section", { class: "merge" },
-      el("strong", null, m.single ? "תיקון שם או בציר" : "איך לקרוא לשורה המאוחדת?"),
+      el("strong", null, m.single ? "תיקון שם, בציר או יקב" : "איך לקרוא לשורה המאוחדת?"),
       el("p", { class: "hint" }, m.single ? total(picked.flat()) + " בקבוקים. התיקון יחול בכל המדפים והמקררים שבהם היין רשום."
         : n + " שורות, " + total(picked.flat()) + " בקבוקים. כולם יירשמו תחת השם הזה, בכל המדפים והמקררים."),
       names.length > 1 ? el("div", { class: "row names" }, names.map((nm) => el("button", { type: "button", class: m.name === nm ? "primary" : "", onclick: () => { m.name = nm; m.touched = true; render(); } }, nm))) : null,
       el("label", null, "שם היין", el("input", { value: m.name, maxLength: 80, oninput: (e) => { m.name = e.target.value; m.touched = true; } })),
       el("label", null, "בציר", el("input", { inputMode: "numeric", value: m.vintage, placeholder: "בלי בציר", oninput: (e) => { m.vintage = e.target.value; m.touched = true; } })),
+      el("label", null, "יקב", wineryInput),
       vints.length > 1 ? el("p", { class: "warn" }, "בחרת שורות עם בצירים שונים (" + vints.map((v) => v || "בלי בציר").join(", ") + "). כולן יקבלו את הבציר שכתוב כאן.") : null,
       m.err ? el("p", { class: "warn" }, m.err) : null,
       el("div", { class: "row" },
@@ -418,7 +426,9 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     const count = m.keys.length;
     const ids = docs.filter((d) => m.keys.includes(keyOf(d))).map((d) => d.id);
     m.err = "";
-    const ok = await change([{ kind: "rename", ids, wine, vintage }], (m.single ? "השם תוקן: " : "אוחדו " + count + " שורות לשורה אחת: ") + wine + (vintage ? " " + vintage : "") + ".");
+    const winery = String(m.winery || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    const ok = await change([{ kind: "rename", ids, wine, vintage }, { kind: "winery", wine, winery }],
+      (m.single ? "נשמר: " : "אוחדו " + count + " שורות לשורה אחת: ") + wine + (vintage ? " " + vintage : "") + (winery ? ", " + winery : "") + ".");
     if (ok) merge = null; else m.err = "השינוי לא בוצע. ההסבר מופיע בראש המסך.";
     render();
   }
@@ -499,8 +509,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
     const rows = docs.slice().sort((a, b) => (a.fridge || 1e9) - (b.fridge || 1e9) || a.shelf - b.shelf || a.wine.localeCompare(b.wine, "he"));
-    const lines = [["מקרר", "שם המקרר", "מדף", "יין", "בציר", "כמות במדף", "סך הכול מהיין"]]
-      .concat(rows.map((d) => [d.fridge || OUT, (cfgOf(d.fridge) || {}).name || "", d.shelf || "", d.wine, d.vintage || "", d.qty, totals[keyOf(d)]]));
+    const lines = [["מקרר", "שם המקרר", "מדף", "יין", "יקב", "בציר", "כמות במדף", "סך הכול מהיין"]]
+      .concat(rows.map((d) => [d.fridge || OUT, (cfgOf(d.fridge) || {}).name || "", d.shelf || "", d.wine, d.winery || "", d.vintage || "", d.qty, totals[keyOf(d)]]));
     return "﻿" + lines.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
   }
   async function exportStock() {
@@ -749,12 +759,13 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
         + (pl.length ? " · " + sumOf(pl, "free") + " מקומות פנויים" : "") + (syncing ? " · מתעדכן…" : "");
     }
     $("wines").replaceChildren(...[...new Set(docs.map((d) => d.wine))].map((w) => el("option", { value: w })));
+    $("wineries").replaceChildren(...[...new Set(docs.map((d) => d.winery).filter(Boolean))].map((w) => el("option", { value: w })));
     const pk = $("plan-ok"); if (pk) pk.disabled = busy;
 
     list.replaceChildren();
     if (state !== "ready") return;
     const q = norm($("q").value);
-    const shown = q ? docs.filter((d) => norm(label(d)).includes(q)) : docs;
+    const shown = q ? docs.filter((d) => norm(label(d) + " " + (d.winery || "")).includes(q)) : docs;
     if (q && !shown.length) {
       if (merge && view === "all") list.append(mergeCard()); // keep the selection bar on screen while searching
       list.append(el("div", { class: "empty" }, "אין יין שמתאים לחיפוש."));
@@ -812,7 +823,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
         const toggle = () => { openKey = open ? null : k; ask = null; render(); };
         wrap.append(el("div", { class: "wine", role: "button", tabIndex: 0, "aria-expanded": String(open),
             onclick: toggle, onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(); } } },
-          el("div", { class: "name" }, g[0].wine, g[0].vintage ? el("span", { class: "vint" }, String(g[0].vintage)) : null),
+          el("div", { class: "name" }, g[0].wine, g[0].vintage ? el("span", { class: "vint" }, String(g[0].vintage)) : null,
+            wineryOf(g) ? el("small", { class: "winery" }, wineryOf(g)) : null),
           el("div", { class: "total" }, String(total(g))),
           open
             ? el("div", { class: "locs" }, g.flatMap((d) => [
@@ -822,10 +834,10 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
                 removeLine(d), moveForm("m:" + d.id, [d], d.fridge, d.shelf)]),
                 el("button", { type: "button", class: "quiet merge-start", onclick: (e) => {
                   e.stopPropagation();
-                  merge = { step: "name", single: true, keys: [k], name: g[0].wine, vintage: g[0].vintage ? String(g[0].vintage) : "", touched: true, err: "" };
+                  merge = { step: "name", single: true, keys: [k], name: g[0].wine, vintage: g[0].vintage ? String(g[0].vintage) : "", winery: wineryOf(g), touched: true, err: "" };
                   openKey = null; ask = null; render();
                   window.scrollTo({ top: $("list").offsetTop - 12, behavior: "smooth" });
-                } }, "תיקון שם או בציר"))
+                } }, "תיקון שם, בציר או יקב"))
             : el("div", { class: "where" }, g.map((d) => locLabel(d.fridge, d.shelf) + " ×" + d.qty).join("  |  "))));
       }
       list.append(wrap);
@@ -951,7 +963,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
 
   // The host lets browsers keep this page for a while, and a phone can keep the app open for days.
   // Fetch a fresh copy; when it carries a newer version, reload once so nobody stays on an old screen.
-  const VERSION = "2026-11-29.11";
+  const VERSION = "2026-11-29.12";
   let checkedAt = 0;
   async function checkUpdate() {
     if (Date.now() - checkedAt < 10 * 60 * 1000) return;
