@@ -15,6 +15,7 @@
 :root {
   --bg: #f2f0f4; --surface: #ffffff; --ink: #221a25; --muted: #6c6071; --line: #e0d9e3;
   --wine: #7a1f3d; --on-wine: #ffffff; --wine-soft: #f4e4eb; --glass: #35594a; --danger: #a3271f;
+  --mark: #932a4c; --r1: #d49bb0; --r2: #bf7491; --r3: #a94e6f; --r4: #932a4c; --mark-quiet: #b3a9b8;
   --display: "Frank Ruhl Libre", "Times New Roman", serif;
   --body: "Heebo", -apple-system, "Segoe UI", Arial, sans-serif;
 }
@@ -22,6 +23,7 @@
   :root {
     --bg: #16111a; --surface: #211a26; --ink: #efe8f1; --muted: #a698ab; --line: #372d3c;
     --wine: #e58aa6; --on-wine: #2b0d19; --wine-soft: #3b1d2a; --glass: #7fb59a; --danger: #f08a80;
+    --mark: #cc6c8c; --r1: #84405a; --r2: #9c4e6c; --r3: #b45d7c; --r4: #cc6c8c; --mark-quiet: #6a5d70;
     color-scheme: dark;
   }
 }
@@ -77,8 +79,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: .92rem; paddi
 .choose { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
 .choose button { flex: 1; min-width: 150px; }
 
-.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--line); padding: 4px; border-radius: 12px; }
-.tabs button { border: 0; background: transparent; min-height: 40px; padding: 6px; color: var(--muted); }
+.tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; background: var(--line); padding: 4px; border-radius: 12px; }
+.tabs button { border: 0; background: transparent; min-height: 40px; padding: 6px 4px; color: var(--muted); font-size: .92rem; line-height: 1.2; }
 .tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; }
 
 .list { display: flex; flex-direction: column; gap: 12px; }
@@ -118,6 +120,58 @@ details summary { cursor: pointer; color: var(--muted); font-size: .92rem; paddi
 .wine.pick .tick { display: inline-flex; width: 22px; height: 22px; border: 1.5px solid var(--muted); border-radius: 6px; margin-inline-end: 8px; align-items: center; justify-content: center; font-size: .85rem; vertical-align: -5px; color: var(--on-wine); }
 .wine.pick.on .tick { background: var(--wine); border-color: var(--wine); }
 .merge-start { align-self: flex-start; }
+
+/* Dashboard. Marks are thin and one hue; numbers and labels stay in text colors. */
+.dash { display: flex; flex-direction: column; gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.card h2 { font-family: var(--body); font-size: 1rem; font-weight: 700; }
+.card .note { margin: 0; color: var(--muted); font-size: .86rem; }
+.hero { display: flex; align-items: baseline; gap: 10px; }
+.hero b { font-family: var(--body); font-size: 3.4rem; font-weight: 700; line-height: 1; }
+.hero span { color: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tile { background: var(--bg); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tile b { font-size: 1.5rem; font-weight: 700; line-height: 1.15; }
+.tile span { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+.meters { display: flex; flex-direction: column; gap: 16px; }
+.meter { display: flex; flex-direction: column; gap: 8px; }
+.meter-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.meter-head strong { min-width: 0; overflow-wrap: anywhere; }
+.meter-head span { color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.track { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; display: flex; }
+.track i { background: var(--mark); border-radius: 5px; }
+.cells { display: flex; flex-wrap: wrap; gap: 4px; }
+.cell { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 24px; font-size: .68rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cell i, .scale i { width: 20px; height: 20px; border-radius: 4px; background: var(--line); }
+.cell i.f1, .scale i.f1 { background: var(--r1); } .cell i.f2, .scale i.f2 { background: var(--r2); }
+.cell i.f3, .scale i.f3 { background: var(--r3); } .cell i.f4, .scale i.f4 { background: var(--r4); }
+.cell.over i { outline: 2px solid var(--danger); outline-offset: 1px; }
+.scale { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: .76rem; }
+.scale i { width: 14px; height: 14px; border-radius: 3px; }
+.bars { display: flex; flex-direction: column; gap: 2px; }
+.bar-row { display: grid; grid-template-columns: minmax(84px, 36%) minmax(0, 1fr); gap: 10px; align-items: center; border: 0; background: transparent; padding: 6px 0; min-height: 36px; border-radius: 6px; text-align: start; width: 100%; }
+.bar-row:disabled { opacity: 1; }
+.bar-row .lbl { overflow-wrap: anywhere; font-size: .92rem; }
+.bar-row .plot { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bar-row .plot i { height: 14px; background: var(--mark); border-start-end-radius: 4px; border-end-end-radius: 4px; min-width: 2px; }
+.bar-row.quiet .plot i { background: var(--mark-quiet); }
+.bar-row .plot b { font-weight: 500; font-size: .88rem; font-variant-numeric: tabular-nums; }
+button.bar-row:hover .plot i, button.bar-row:focus-visible .plot i, button.col:hover i, button.col:focus-visible i { filter: brightness(1.15); }
+.cols, .col-labels { direction: ltr; }
+.plot-x { overflow-x: auto; }
+.cols { display: flex; align-items: flex-end; gap: 4px; padding: 4px 2px 0; border-bottom: 1px solid var(--line); }
+.col { flex: 1 1 0; min-width: 18px; max-width: 56px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; border: 0; background: transparent; padding: 0; min-height: 0; border-radius: 6px; }
+.col b { font-weight: 500; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.col i { width: 100%; max-width: 24px; background: var(--mark); border-radius: 4px 4px 0 0; }
+.col.quiet i { background: var(--mark-quiet); }
+.col-labels { display: flex; gap: 4px; padding: 4px 2px 0; }
+.col-labels span { flex: 1 1 0; min-width: 18px; max-width: 56px; text-align: center; color: var(--muted); font-size: .74rem; font-variant-numeric: tabular-nums; }
+.watch { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.watch li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; align-items: start; }
+.watch em { font-style: normal; text-align: center; }
+.watch strong { display: block; }
+.watch span { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+.tip { position: fixed; z-index: 5; pointer-events: none; background: var(--ink); color: var(--bg); border-radius: 8px; padding: 6px 10px; font-size: .84rem; max-width: 240px; box-shadow: 0 4px 14px rgb(0 0 0 / .25); }
 
 .danger { color: var(--danger); }
 button.danger:not(.quiet) { border-color: var(--danger); font-weight: 700; }
@@ -176,6 +230,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   <div class="tabs" role="tablist">
     <button type="button" role="tab" id="tab-all" aria-selected="true">מלאי כללי</button>
     <button type="button" role="tab" id="tab-fridges" aria-selected="false">לפי מקרר ומדף</button>
+    <button type="button" role="tab" id="tab-dash" aria-selected="false">דשבורד</button>
   </div>
   <input type="search" id="q" placeholder="חיפוש יין" aria-label="חיפוש יין">
 
@@ -257,7 +312,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   const errText = (e) => String((e && e.message) || e || "").replace(/^(Exception|Error):\s*/, "") || "משהו השתבש. נסה שוב.";
 
   let docs = [], state = "loading", busy = false, syncing = false;
-  let view = store.get("view") === "fridges" ? "fridges" : "all";
+  let view = ["fridges", "dash"].includes(store.get("view")) ? store.get("view") : "all";
   let last = store.get("last") || { fridge: null, shelf: null };
   let plan = null, heard = "";
   let ask = null, openKey = null;
@@ -491,12 +546,138 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     // each bottle is taken out of its place and added to the new one in the same save, so nothing is lost if the save fails
     const steps = items.flatMap((d) => {
       const q = single ? n : d.qty;
-      return [{ kind: "remove", id: d.id, qty: q }, { kind: "add", fridge: to.f, shelf: to.s, wine: d.wine, vintage: d.vintage, qty: q }];
+      return [{ kind: "remove", id: d.id, qty: q, move: true }, { kind: "add", fridge: to.f, shelf: to.s, wine: d.wine, vintage: d.vintage, qty: q, move: true }];
     });
     m.err = "";
     const ok = await change(steps, "הועברו " + (single ? n + " × " + label(items[0]) : max + " בקבוקים") + " " + fromLoc(f, s) + " " + toLoc(to.f, to.s) + ".");
     if (ok) move = null; else m.err = "ההעברה לא בוצעה. ההסבר מופיע בראש המסך.";
     render();
+  }
+
+  // ---------- dashboard ----------
+  // Jump from a bar to the general view, filtered by what the bar stands for.
+  function showFiltered(text) {
+    view = "all"; merge = null; move = null; store.set("view", view);
+    $("q").value = text; render();
+    window.scrollTo({ top: $("q").offsetTop - 12, behavior: "smooth" });
+  }
+  // Ranked horizontal bars: one hue, longest first, the value at the tip of each bar.
+  function rankedBars(rows, whole) {
+    const max = Math.max(1, ...rows.map((r) => r.value));
+    return el("div", { class: "bars" }, rows.map((r) => {
+      const share = whole ? " · " + Math.round((r.value / whole) * 100) + "% מהמלאי" : "";
+      const kids = [el("span", { class: "lbl" }, r.name),
+        el("span", { class: "plot" }, el("i", { style: "flex: 0 0 " + Math.max(2, (r.value / max) * 82) + "%" }), el("b", null, String(r.value)))];
+      const props = { class: "bar-row" + (r.quiet ? " quiet" : ""), "data-tip": r.value + " בקבוקים · " + r.name + share };
+      return r.filter
+        ? el("button", { type: "button", ...props, "aria-label": r.name + ": " + r.value + " בקבוקים. הצג ברשימה", onclick: () => showFiltered(r.filter) }, kids)
+        : el("div", props, kids);
+    }));
+  }
+  function dashboard() {
+    const bottles = total(docs);
+    const byWine = new Map();
+    for (const d of docs) { const k = keyOf(d); if (!byWine.has(k)) byWine.set(k, []); byWine.get(k).push(d); }
+    const wines = [...byWine.values()].map((g) => ({ d: g[0], n: total(g), rows: g })).sort((a, b) => b.n - a.n || a.d.wine.localeCompare(b.d.wine, "he"));
+    const byWinery = new Map();
+    for (const d of docs) byWinery.set(d.winery || "", (byWinery.get(d.winery || "") || 0) + d.qty);
+    const wineries = [...byWinery].filter(([w]) => w).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "he"));
+    const noWinery = byWinery.get("") || 0;
+    const pl = places(), cap = sumOf(pl, "cap"), used = sumOf(pl, "used");
+    const outside = total(docs.filter((d) => d.fridge === 0));
+    const card = (title, ...kids) => el("section", { class: "card" }, title ? el("h2", null, title) : null, kids);
+
+    // 1. the headline numbers
+    const head = card(null,
+      el("div", { class: "hero" }, el("b", null, String(bottles)), el("span", null, "בקבוקים במלאי")),
+      el("div", { class: "tiles" },
+        el("div", { class: "tile" }, el("b", null, String(wines.length)), el("span", null, "יינות שונים")),
+        el("div", { class: "tile" }, el("b", null, String(wineries.length)), el("span", null, wineries.length === 1 ? "יקב" : "יקבים")),
+        el("div", { class: "tile" }, el("b", null, cap ? Math.round((used / cap) * 100) + "%" : "–"),
+          el("span", null, cap ? "תפוסה · " + sumOf(pl, "free") + " פנויים" : "תפוסה: לא הוגדרו מדפים"))));
+
+    // 2. how full each fridge is, and where the room is
+    const ids = new Set(docs.map((d) => d.fridge)); fridges.forEach((c) => ids.add(c.fridge)); ids.delete(0);
+    const step = (n, c) => (!n ? "" : !c ? "f2" : n >= c ? "f4" : n / c > 0.66 ? "f3" : n / c > 0.33 ? "f2" : "f1");
+    const meters = [...ids].sort((a, b) => a - b).map((f) => {
+      const cfg = cfgOf(f), inF = docs.filter((d) => d.fridge === f), n = total(inF);
+      const fp = pl.filter((p) => p.fridge === f), fcap = sumOf(fp, "cap"), fused = sumOf(fp, "used");
+      const shelves = new Set(inF.map((d) => d.shelf)); if (cfg) cfg.shelves.forEach((_, i) => shelves.add(i + 1));
+      return el("div", { class: "meter" },
+        el("div", { class: "meter-head" }, el("strong", null, fName(f)),
+          el("span", null, fcap ? n + " מתוך " + fcap + " · " + sumOf(fp, "free") + " פנויים" : n + " בקבוקים")),
+        fcap ? el("div", { class: "track", role: "img", "aria-label": fName(f) + ": " + fused + " מתוך " + fcap + " מקומות תפוסים" },
+          el("i", { style: "flex: 0 0 " + Math.min(100, (fused / fcap) * 100) + "%" })) : null,
+        el("div", { class: "cells" }, [...shelves].sort((a, b) => a - b).map((s) => {
+          const c = capOf(f, s), u = usedIn(f, s), over = c && u > c;
+          return el("div", { class: "cell" + (over ? " over" : ""), tabIndex: 0,
+              "data-tip": "מדף " + s + ": " + (c ? u + " מתוך " + c + (over ? " · חריגה של " + (u - c) : u === c ? " · מלא" : " · " + (c - u) + " פנויים") : u + " בקבוקים, בלי מספר מקומות") },
+            el("i", { class: step(u, c) }), String(s));
+        })));
+    });
+    const occupancy = meters.length || outside ? card("תפוסת המקררים",
+      meters.length ? el("div", { class: "meters" }, meters) : null,
+      meters.length ? el("div", { class: "scale", "aria-hidden": "true" }, "ריק", el("i"), el("i", { class: "f1" }), el("i", { class: "f2" }), el("i", { class: "f3" }), el("i", { class: "f4" }), "מלא") : null,
+      meters.length ? el("p", { class: "note" }, "כל ריבוע הוא מדף, והמספר שמתחתיו הוא מספר המדף.") : null,
+      outside ? el("p", { class: "note" }, OUT + ": " + outside + " בקבוקים") : null,
+      !cap && meters.length ? el("p", { class: "note" }, "כדי לראות תפוסה ומקומות פנויים, הגדר בתצוגה ״לפי מקרר ומדף״ כמה מדפים יש בכל מקרר וכמה בקבוקים נכנסים בכל מדף.") : null) : null;
+
+    // 3. wineries, largest first; bottles with no winery are shown apart, in gray
+    const top = wineries.length > 7 ? wineries.slice(0, 6) : wineries, rest = wineries.slice(top.length);
+    const wineryRows = top.map(([w, n]) => ({ name: w, value: n, filter: w }));
+    if (rest.length) wineryRows.push({ name: "עוד " + rest.length + " יקבים", value: rest.reduce((a, r) => a + r[1], 0), quiet: true });
+    if (noWinery) wineryRows.push({ name: "ללא יקב", value: noWinery, quiet: true });
+    const byWineryCard = card("לפי יקב",
+      wineries.length ? rankedBars(wineryRows, bottles)
+        : el("p", { class: "note" }, "עוד לא הוזנו יקבים. אפשר לומר את היקב בהקלטה, למלא אותו בגיליון, או במלאי הכללי ב״תיקון שם, בציר או יקב״."));
+
+    // 4. vintages in order of year
+    const byYear = new Map();
+    for (const d of docs) byYear.set(d.vintage || 0, (byYear.get(d.vintage || 0) || 0) + d.qty);
+    const years = [...byYear].filter(([y]) => y).sort((a, b) => a[0] - b[0]);
+    const noYear = byYear.get(0) || 0;
+    const colMax = Math.max(1, ...years.map((y) => y[1]), noYear);
+    const short = years.length > 8;
+    const col = (name, n, filter, quiet) => el(filter ? "button" : "div", { ...(filter ? { type: "button", onclick: () => showFiltered(filter), "aria-label": "בציר " + name + ": " + n + " בקבוקים. הצג ברשימה" } : {}),
+        class: "col" + (quiet ? " quiet" : ""), "data-tip": n + " בקבוקים · " + (filter ? "בציר " + name : name) },
+      el("b", null, String(n)), el("i", { style: "height: " + Math.max(3, Math.round((n / colMax) * 110)) + "px" }));
+    // the columns and their year labels scroll together when there are too many years for the width
+    const vintageCard = years.length ? card("לפי בציר",
+      el("div", { class: "plot-x" }, el("div", { style: "min-width: " + (years.length + (noYear ? 1 : 0)) * 22 + "px" },
+        el("div", { class: "cols" }, years.map(([y, n]) => col(String(y), n, String(y))), noYear ? col("ללא בציר", noYear, null, true) : null),
+        el("div", { class: "col-labels", "aria-hidden": "true" }, years.map(([y]) => el("span", null, short ? "’" + String(y).slice(2) : String(y))), noYear ? el("span", null, "ללא") : null)))) : null;
+
+    // 5. the wines there is most of
+    const topWines = wines.length > 1 ? card("היינות שיש מהם הכי הרבה",
+      rankedBars(wines.slice(0, 5).map((w) => ({ name: label(w.d), value: w.n, filter: w.d.wine })), bottles)) : null;
+
+    // 6. things worth a look
+    const lastOnes = wines.filter((w) => w.n === 1);
+    const oldest = wines.filter((w) => w.d.vintage).sort((a, b) => a.d.vintage - b.d.vintage).slice(0, 3);
+    const overs = pl.filter((p) => p.used > p.cap);
+    const noVintage = wines.filter((w) => !w.d.vintage).length;
+    const noWineryWines = new Set(docs.filter((d) => !d.winery).map((d) => norm(d.wine))).size;
+    const few = (arr, text) => arr.slice(0, 5).map(text).join(", ") + (arr.length > 5 ? " ועוד " + (arr.length - 5) : "");
+    const item = (icon, title, detail) => el("li", null, el("em", { "aria-hidden": "true" }, icon), el("div", null, el("strong", null, title), el("span", null, detail)));
+    const watch = [
+      overs.length ? item("⚠", "מדפים בחריגה מהמקומות שהוגדרו", overs.map((p) => locLabel(p.fridge, p.shelf) + ": " + p.used + " מתוך " + p.cap).join(", ")) : null,
+      lastOnes.length ? item("①", "בקבוק אחרון (" + lastOnes.length + " יינות)", few(lastOnes, (w) => label(w.d))) : null,
+      oldest.length ? item("⌛", "הבצירים הוותיקים במלאי", oldest.map((w) => w.d.vintage + " · " + w.d.wine + " (" + w.n + ")").join(", ")) : null,
+      noWineryWines && wineries.length ? item("✎", "יינות בלי יקב: " + noWineryWines, "ממלאים פעם אחת לכל יין, בגיליון או ב״תיקון שם, בציר או יקב״.") : null,
+      noVintage ? item("✎", "יינות בלי בציר: " + noVintage, few(wines.filter((w) => !w.d.vintage), (w) => w.d.wine)) : null,
+    ].filter(Boolean);
+    const watchCard = card("שווה לשים לב", watch.length ? el("ul", { class: "watch" }, watch) : el("p", { class: "note" }, "אין כרגע משהו מיוחד לשים לב אליו."));
+
+    return el("div", { class: "dash" }, head, occupancy, byWineryCard, vintageCard, topWines, watchCard,
+      el("p", { class: "note" }, "לחיצה על עמודה של יקב, בציר או יין מציגה אותו ברשימת המלאי הכללי."));
+  }
+  // One tooltip for every chart mark: the value first, then what it belongs to. Shown on hover and on keyboard focus.
+  const tip = el("div", { class: "tip", role: "tooltip", hidden: true });
+  function showTip(text, x, y) {
+    tip.textContent = text; tip.hidden = false;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, x - w / 2)) + "px";
+    tip.style.top = (y - h - 12 < 8 ? y + 18 : y - h - 12) + "px";
   }
 
   // ---------- export ----------
@@ -645,14 +826,14 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
         }
         res.push({ kind: "set", ...where, items: merged });
       } else if (o.op === "add") {
-        const it = settle(item(o)); if (it.wine) res.push({ kind: "add", ...where, ...it });
+        const it = settle(item(o)); if (it.wine) res.push({ kind: "add", ...where, ...it, move: !!o.move });
       } else if (o.op === "remove") {
         const it = item(o); if (!it.wine) continue;
         const k = norm(it.wine);
         let cands = docs.filter((d) => norm(d.wine) === k && (!it.vintage || d.vintage === it.vintage));
         const narrowed = cands.filter((d) => (out ? d.fridge === 0 : (!fridge || d.fridge === fridge) && (!shelf || d.shelf === shelf)));
         if (narrowed.length) cands = narrowed;
-        res.push({ kind: "remove", ...it, cands, chosen: cands.length ? cands[0].id : null });
+        res.push({ kind: "remove", ...it, cands, chosen: cands.length ? cands[0].id : null, move: !!o.move });
       }
     }
     return res;
@@ -746,8 +927,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     const ok = await change(rows.flatMap((r) => r.kind === "set"
         ? (r.mode === "add" ? r.items.map((it) => ({ kind: "add", fridge: r.fridge, shelf: r.shelf, wine: it.wine, vintage: it.vintage, qty: it.qty, winery: it.winery }))
           : [{ kind: "set", fridge: r.fridge, shelf: r.shelf, items: r.items.map((it) => ({ wine: it.wine, vintage: it.vintage, qty: it.qty, winery: it.winery })) }])
-      : r.kind === "add" ? [{ kind: "add", fridge: r.fridge, shelf: r.shelf, wine: r.wine, vintage: r.vintage, qty: r.qty, winery: r.winery }]
-      : [{ kind: "remove", id: r.chosen, qty: r.qty }]), "המלאי עודכן.");
+      : r.kind === "add" ? [{ kind: "add", fridge: r.fridge, shelf: r.shelf, wine: r.wine, vintage: r.vintage, qty: r.qty, winery: r.winery, move: !!r.move }]
+      : [{ kind: "remove", id: r.chosen, qty: r.qty, move: !!r.move }]), "המלאי עודכן.");
     if (!ok) return;
     const withLoc = rows.filter((r) => r.kind !== "remove" && r.fridge).pop();
     if (withLoc) setLast(withLoc.fridge, withLoc.shelf);
@@ -759,6 +940,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     const list = $("list");
     $("tab-all").setAttribute("aria-selected", view === "all");
     $("tab-fridges").setAttribute("aria-selected", view === "fridges");
+    $("tab-dash").setAttribute("aria-selected", view === "dash");
+    $("q").hidden = view === "dash";
     if (state === "loading") $("summary").textContent = "טוען את המלאי…";
     else if (state === "locked") $("summary").textContent = "נדרש קוד גישה.";
     else if (state === "error") $("summary").textContent = "לא הצלחתי לקרוא את המלאי. רענן את הדף.";
@@ -775,7 +958,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
 
     list.replaceChildren();
     if (state !== "ready") return;
-    const q = norm($("q").value);
+    const q = view === "dash" ? "" : norm($("q").value);
     const shown = q ? docs.filter((d) => norm(label(d) + " " + (d.winery || "")).includes(q)) : docs;
     if (q && !shown.length) {
       if (merge && view === "all") list.append(mergeCard()); // keep the selection bar on screen while searching
@@ -788,7 +971,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
         el("span", null, "פתח מקרר, עמוד מול מדף, לחץ על הקלט עדכון ואמור משהו כמו:"),
         el("q", null, "אני במקרר 1 מדף 3 וזה המלאי שלו: 3 ירדן קברנה 14 ו-1 קצרין"),
         el("span", null, "אחרי שתאשר, המדף יופיע כאן והסיכום הכללי יתעדכן לבד.")));
-      if (view === "all") return; // the fridge view still shows the fridges that were set up, and the button to add one
+      if (view !== "fridges") return; // the fridge view still shows the fridges that were set up, and the button to add one
     }
 
     const stepper = (d) => el("div", { class: "stepper" },
@@ -806,6 +989,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       ? confirmBar("למחוק את כל " + d.qty + " הבקבוקים של " + label(d) + " " + fromLoc(d.fridge, d.shelf) + "?", [{ kind: "remove", id: d.id, qty: d.qty }], "נמחק: " + label(d) + ".")
       : null);
 
+    if (view === "dash") { list.append(dashboard()); return; }
     if (view === "all") {
       const groups = new Map();
       for (const d of shown) { const k = keyOf(d); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(d); }
@@ -950,6 +1134,18 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   });
   $("tab-all").addEventListener("click", () => { view = "all"; merge = null; move = null; store.set("view", view); render(); });
   $("tab-fridges").addEventListener("click", () => { view = "fridges"; merge = null; move = null; store.set("view", view); render(); });
+  $("tab-dash").addEventListener("click", () => { view = "dash"; merge = null; move = null; store.set("view", view); render(); });
+  document.body.append(tip);
+  $("list").addEventListener("pointermove", (e) => {
+    const t = e.pointerType === "touch" ? null : e.target.closest("[data-tip]");
+    if (t) showTip(t.dataset.tip, e.clientX, e.clientY); else tip.hidden = true;
+  });
+  $("list").addEventListener("pointerleave", () => { tip.hidden = true; });
+  $("list").addEventListener("focusin", (e) => {
+    const t = e.target.closest("[data-tip]");
+    if (t && t.matches(":focus-visible")) { const r = t.getBoundingClientRect(); showTip(t.dataset.tip, r.left + r.width / 2, r.top); }
+  });
+  $("list").addEventListener("focusout", () => { tip.hidden = true; });
   $("q").addEventListener("input", render);
   if (last.fridge) { $("m-fridge").value = last.fridge; $("m-shelf").value = last.shelf || ""; }
   $("m-out").addEventListener("change", () => {
@@ -974,7 +1170,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
 
   // The host lets browsers keep this page for a while, and a phone can keep the app open for days.
   // Fetch a fresh copy; when it carries a newer version, reload once so nobody stays on an old screen.
-  const VERSION = "2026-11-29.14";
+  const VERSION = "2026-11-29.15";
   let checkedAt = 0;
   async function checkUpdate() {
     if (Date.now() - checkedAt < 10 * 60 * 1000) return;
