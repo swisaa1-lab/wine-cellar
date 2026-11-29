@@ -68,6 +68,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: .92rem; paddi
 .loc-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: .92rem; color: var(--muted); }
 .loc-edit input { width: 68px; padding: 6px 8px; text-align: center; }
 .warn { color: var(--danger); font-size: .9rem; margin: 0; }
+.choose { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.choose button { flex: 1; min-width: 150px; }
 
 .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--line); padding: 4px; border-radius: 12px; }
 .tabs button { border: 0; background: transparent; min-height: 40px; padding: 6px; color: var(--muted); }
@@ -578,23 +580,32 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       const drop = el("button", { type: "button", class: "quiet", onclick: () => { plan.splice(i, 1); if (!plan.length) plan = null; renderPlan(); } }, "הסר");
       const locEdit = () => (row.fridge === 0
         ? el("div", { class: "loc-edit" }, el("span", null, OUT),
-            el("button", { type: "button", class: "quiet", onclick: () => { row.fridge = last.fridge || null; row.shelf = last.shelf || null; renderPlan(); } }, "שנה למקרר ומדף"))
+            el("button", { type: "button", class: "quiet", onclick: () => { row.fridge = last.fridge || null; row.shelf = last.shelf || null; row.mode = null; renderPlan(); } }, "שנה למקרר ומדף"))
         : el("div", { class: "loc-edit" },
             el("label", { htmlFor: "pf" + i }, "מקרר"),
-            el("input", { id: "pf" + i, inputMode: "numeric", value: row.fridge || "", oninput: (e) => { row.fridge = posInt(e.target.value); } }),
+            el("input", { id: "pf" + i, inputMode: "numeric", value: row.fridge || "", oninput: (e) => { row.fridge = posInt(e.target.value); row.mode = null; }, onchange: () => renderPlan() }),
             el("label", { htmlFor: "ps" + i }, "מדף"),
-            el("input", { id: "ps" + i, inputMode: "numeric", value: row.shelf || "", oninput: (e) => { row.shelf = posInt(e.target.value); } }),
-            el("button", { type: "button", class: "quiet", onclick: () => { row.fridge = 0; row.shelf = 0; renderPlan(); } }, OUT)));
+            el("input", { id: "ps" + i, inputMode: "numeric", value: row.shelf || "", oninput: (e) => { row.shelf = posInt(e.target.value); row.mode = null; }, onchange: () => renderPlan() }),
+            el("button", { type: "button", class: "quiet", onclick: () => { row.fridge = 0; row.shelf = 0; row.mode = null; renderPlan(); } }, OUT)));
       let body;
       if (row.kind === "set") {
-        const there = total(docs.filter((d) => d.fridge === row.fridge && d.shelf === row.shelf));
+        // A shelf that already holds bottles is never replaced silently: the user picks between adding to it and replacing it.
+        const old = docs.filter((d) => d.fridge === row.fridge && d.shelf === row.shelf);
+        const there = total(old), fresh = total(row.items), outside = row.fridge === 0;
+        if (!there) row.mode = null;
+        const choice = (mode, text) => el("button", { type: "button", class: row.mode === mode ? "primary" : "", "aria-pressed": String(row.mode === mode),
+          onclick: () => { row.mode = mode; say(""); renderPlan(); } }, text);
         body = [
-          el("div", { class: "plan-head" }, el("strong", null, row.fridge === 0 ? "זה כל מה שיש " + OUT : "זה כל מה שיש במדף"), drop),
+          el("div", { class: "plan-head" }, el("strong", null, !there ? (outside ? "זה מה שיש " + OUT : "זה מה שיש במדף") : row.mode === "add" ? "הוספה לרישום הקיים" : row.mode === "replace" ? "החלפת הרישום הקיים" : "מה שנאמר:"), drop),
           locEdit(),
-          el("ul", null, row.items.length ? row.items.map((it) => el("li", null, it.qty + " × " + label(it))) : el("li", null, row.fridge === 0 ? "אין שם בקבוקים" : "המדף ריק")),
-          there ? el("p", { class: "warn" }, (row.fridge === 0 ? "הרישום הקודם של המלאי ש" + OUT : "הרישום הקודם של המדף") + " (" + there + " בקבוקים) יוחלף.") : null,
-          capOf(row.fridge, row.shelf) && total(row.items) > capOf(row.fridge, row.shelf)
-            ? el("p", { class: "warn" }, "במדף הזה הוגדרו " + capOf(row.fridge, row.shelf) + " מקומות, וברשימה יש " + total(row.items) + " בקבוקים.") : null,
+          el("ul", null, row.items.length ? row.items.map((it) => el("li", null, it.qty + " × " + label(it))) : el("li", null, outside ? "אין שם בקבוקים" : "המדף ריק")),
+          there ? el("div", { class: "choose" },
+            el("p", { class: row.mode ? "hint" : "warn" }, (outside ? OUT + " כבר רשומים " : "במדף הזה כבר רשומים ") + there + " בקבוקים: " + old.map((d) => d.qty + " × " + label(d)).join(", ") + ". מה לעשות איתם?"),
+            el("div", { class: "row" },
+              fresh ? choice("add", "להשאיר ולהוסיף (יהיו " + (there + fresh) + ")") : null,
+              choice("replace", fresh ? "למחוק ולהחליף (יהיו " + fresh + ")" : "לרוקן (" + there + " יימחקו)"))) : null,
+          capOf(row.fridge, row.shelf) && (row.mode === "add" ? there + fresh : fresh) > capOf(row.fridge, row.shelf)
+            ? el("p", { class: "warn" }, "במדף הזה הוגדרו " + capOf(row.fridge, row.shelf) + " מקומות, ויהיו בו " + (row.mode === "add" ? there + fresh : fresh) + " בקבוקים.") : null,
         ];
       } else if (row.kind === "add") {
         const cap = capOf(row.fridge, row.shelf), after = usedIn(row.fridge, row.shelf) + row.qty;
@@ -620,11 +631,14 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     for (const r of plan) {
       if (r.kind !== "remove" && r.fridge !== 0 && !(r.fridge && r.shelf)) { say("חסר מספר מקרר או מדף באחת השורות.", true); return; }
       if (r.kind === "remove" && !r.chosen) { say("יש יין להוצאה שלא נמצא במלאי. הסר את השורה.", true); return; }
+      if (r.kind === "set" && !r.mode && usedIn(r.fridge, r.shelf)) { renderPlan(); say("באחד המדפים כבר רשומים בקבוקים. בחר אם להוסיף אליהם או להחליף אותם.", true); return; }
     }
     const rows = plan;
-    const ok = await change(rows.map((r) => r.kind === "set" ? { kind: "set", fridge: r.fridge, shelf: r.shelf, items: r.items }
-      : r.kind === "add" ? { kind: "add", fridge: r.fridge, shelf: r.shelf, wine: r.wine, vintage: r.vintage, qty: r.qty }
-      : { kind: "remove", id: r.chosen, qty: r.qty }), "המלאי עודכן.");
+    const ok = await change(rows.flatMap((r) => r.kind === "set"
+        ? (r.mode === "add" ? r.items.map((it) => ({ kind: "add", fridge: r.fridge, shelf: r.shelf, wine: it.wine, vintage: it.vintage, qty: it.qty }))
+          : [{ kind: "set", fridge: r.fridge, shelf: r.shelf, items: r.items }])
+      : r.kind === "add" ? [{ kind: "add", fridge: r.fridge, shelf: r.shelf, wine: r.wine, vintage: r.vintage, qty: r.qty }]
+      : [{ kind: "remove", id: r.chosen, qty: r.qty }]), "המלאי עודכן.");
     if (!ok) return;
     const withLoc = rows.filter((r) => r.kind !== "remove" && r.fridge).pop();
     if (withLoc) setLast(withLoc.fridge, withLoc.shelf);
@@ -839,7 +853,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
 
   // The host lets browsers keep this page for a while, and a phone can keep the app open for days.
   // Fetch a fresh copy; when it carries a newer version, reload once so nobody stays on an old screen.
-  const VERSION = "2026-11-29.8";
+  const VERSION = "2026-11-29.9";
   let checkedAt = 0;
   async function checkUpdate() {
     if (Date.now() - checkedAt < 10 * 60 * 1000) return;
