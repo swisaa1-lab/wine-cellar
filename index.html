@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="מרתף היין">
+<meta name="theme-color" content="#7a1f3d">
+<meta name="robots" content="noindex">
+<title>מרתף היין</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=Heebo:wght@400;500;700&display=swap">
+<style>
+/* Layout: one phone-width column. Record button on top, then two views of the same stock:
+   totals per wine, and fridge > shelf racks drawn as rows of bottle ends. */
+:root {
+  --bg: #f2f0f4; --surface: #ffffff; --ink: #221a25; --muted: #6c6071; --line: #e0d9e3;
+  --wine: #7a1f3d; --on-wine: #ffffff; --wine-soft: #f4e4eb; --glass: #35594a; --danger: #a3271f;
+  --display: "Frank Ruhl Libre", "Times New Roman", serif;
+  --body: "Heebo", -apple-system, "Segoe UI", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16111a; --surface: #211a26; --ink: #efe8f1; --muted: #a698ab; --line: #372d3c;
+    --wine: #e58aa6; --on-wine: #2b0d19; --wine-soft: #3b1d2a; --glass: #7fb59a; --danger: #f08a80;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
+.app { max-width: 640px; margin: 0 auto; padding: calc(20px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(48px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 16px; }
+header { display: flex; flex-direction: column; gap: 2px; }
+h1 { font-family: var(--display); font-weight: 700; font-size: 2rem; line-height: 1.1; margin: 0; color: var(--wine); }
+.summary { margin: 0; color: var(--muted); font-size: .95rem; font-variant-numeric: tabular-nums; }
+h2 { font-family: var(--display); font-weight: 700; font-size: 1.35rem; margin: 0; }
+h3 { font-size: .85rem; font-weight: 700; margin: 0; color: var(--muted); }
+
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); padding: 10px 16px; min-height: 44px; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--wine); color: var(--on-wine); border-color: var(--wine); font-weight: 700; }
+button.quiet { border-color: transparent; background: transparent; color: var(--muted); padding-inline: 8px; }
+:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
+input, textarea, select { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; min-width: 0; }
+textarea { resize: vertical; min-height: 80px; }
+
+.composer { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.rec { min-height: 76px; border-radius: 16px; font-size: 1.2rem; font-weight: 700; background: var(--wine); color: var(--on-wine); border-color: var(--wine); font-variant-numeric: tabular-nums; }
+.rec.on { background: var(--danger); border-color: var(--danger); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .75; } }
+@media (prefers-reduced-motion: reduce) { .rec.on { animation: none; } }
+.hint { margin: 0; color: var(--muted); font-size: .88rem; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.row .grow { flex: 1; }
+.msg { margin: 0; font-size: .92rem; color: var(--muted); min-height: 1.4em; overflow-wrap: anywhere; }
+.msg.err { color: var(--danger); }
+details summary { cursor: pointer; color: var(--muted); font-size: .92rem; padding-block: 4px; }
+.typed { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
+
+.plan { background: var(--wine-soft); border: 1px solid var(--wine); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.heard { margin: 0; font-size: .92rem; color: var(--muted); overflow-wrap: anywhere; }
+.plan-row { background: var(--surface); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.plan-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.plan-head strong { min-width: 0; overflow-wrap: anywhere; }
+.plan-row ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.loc-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: .92rem; color: var(--muted); }
+.loc-edit input { width: 68px; padding: 6px 8px; text-align: center; }
+.warn { color: var(--danger); font-size: .9rem; margin: 0; }
+
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--line); padding: 4px; border-radius: 12px; }
+.tabs button { border: 0; background: transparent; min-height: 40px; padding: 6px; color: var(--muted); }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; }
+
+.list { display: flex; flex-direction: column; gap: 12px; }
+.wine { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.name { font-weight: 500; overflow-wrap: anywhere; }
+.vint { color: var(--muted); font-variant-numeric: tabular-nums; margin-inline-start: 6px; font-weight: 400; }
+.wine .total { font-family: var(--display); font-weight: 700; font-size: 1.5rem; line-height: 1; color: var(--wine); font-variant-numeric: tabular-nums; }
+.wine .where { grid-column: 1 / -1; color: var(--muted); font-size: .86rem; }
+
+.fridge { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.fridge-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.fridge-head span { color: var(--muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.shelf { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.shelf-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.rack { display: flex; flex-wrap: wrap; gap: 4px; }
+.rack i { width: 14px; height: 14px; border-radius: 50%; background: var(--glass); box-shadow: inset 0 0 0 3px var(--surface), inset 0 0 0 4px var(--glass); border: 1px solid var(--glass); }
+.item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.stepper { display: flex; align-items: center; gap: 4px; }
+.stepper button { min-height: 36px; width: 36px; padding: 0; font-size: 1.1rem; line-height: 1; }
+.stepper b { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+
+.empty { border: 1px dashed var(--line); border-radius: 16px; padding: 20px; color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
+.empty strong { color: var(--ink); }
+.empty q { display: block; color: var(--ink); quotes: "״" "״"; }
+
+details.manual { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; }
+details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
+.manual form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-top: 12px; }
+.manual form .wide { grid-column: 1 / -1; }
+.manual label { display: flex; flex-direction: column; gap: 4px; font-size: .86rem; color: var(--muted); min-width: 0; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>מרתף היין</h1>
+    <p class="summary" id="summary">טוען את המלאי…</p>
+  </header>
+
+  <section class="composer" id="gate" hidden aria-label="קוד גישה">
+    <label for="key"><strong>נדרש קוד גישה</strong></label>
+    <p class="hint">פתח את הקישור האישי מהגיליון "קישור", או הדבק אותו כאן.</p>
+    <input id="key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="הקישור האישי או הקוד">
+    <button type="button" class="primary" id="key-save">שמור</button>
+  </section>
+
+  <section class="composer" id="composer" aria-label="עדכון מלאי בהקלטה">
+    <button type="button" class="rec" id="rec">הקלט עדכון</button>
+    <p class="hint" id="hint">לחץ, אמור באיזה מקרר ומדף אתה ומה יש בו, ולחץ שוב לסיום. אפשר גם להגיד מה הוספת או מה הוצאת.</p>
+    <p class="msg" id="msg" role="status"></p>
+    <details id="typed-box">
+      <summary>הקלדה במקום הקלטה</summary>
+      <div class="typed">
+        <textarea id="say" rows="3" placeholder="אני במקרר 1 מדף 3 וזה המלאי שלו: 3 ירדן קברנה 14 ו-1 קצרין"></textarea>
+        <button type="button" id="send">פענח</button>
+      </div>
+    </details>
+  </section>
+
+  <section class="plan" id="plan" hidden aria-label="אישור השינויים"></section>
+
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" id="tab-all" aria-selected="true">מלאי כללי</button>
+    <button type="button" role="tab" id="tab-fridges" aria-selected="false">לפי מקרר ומדף</button>
+  </div>
+  <input type="search" id="q" placeholder="חיפוש יין" aria-label="חיפוש יין">
+
+  <main class="list" id="list"></main>
+
+  <details class="manual">
+    <summary>הוספה ידנית</summary>
+    <form id="manual">
+      <label class="wide">שם היין<input id="m-wine" list="wines" required autocomplete="off"></label>
+      <label>בציר<input id="m-vintage" inputmode="numeric" placeholder="2016"></label>
+      <label>כמות<input id="m-qty" inputmode="numeric" value="1" required></label>
+      <label>מקרר<input id="m-fridge" inputmode="numeric" required></label>
+      <label>מדף<input id="m-shelf" inputmode="numeric" required></label>
+      <button class="primary wide" type="submit">הוסף למלאי</button>
+    </form>
+    <datalist id="wines"></datalist>
+  </details>
+</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props, ...kids) => {
+    const n = document.createElement(tag);
+    if (props) for (const k in props) {
+      if (k === "class") n.className = props[k];
+      else if (k.startsWith("on")) n.addEventListener(k.slice(2), props[k]);
+      else if (k in n) n[k] = props[k];
+      else n.setAttribute(k, props[k]);
+    }
+    for (const c of kids.flat()) if (c != null && c !== false) n.append(c);
+    return n;
+  };
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  };
+  const API = "https://script.google.com/macros/s/AKfycbziqpzkEwqOD7XSPUjlK9jcJihlPMrVzWO4FlqwXj9KSt6j2T9CrilEKs37ihI-s-6x/exec";
+  const readKey = (text) => { const m = String(text || "").match(/k=([A-Za-z0-9]+)/); return m ? m[1] : String(text || "").trim().replace(/[^A-Za-z0-9]/g, ""); };
+  let token = /k=/.test(location.hash) ? readKey(location.hash) : store.get("k");
+  if (token) store.set("k", token);
+  const server = async (fn, ...args) => {
+    let res;
+    try {
+      res = await fetch(API, { method: "POST", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ token, fn, args }) });
+    } catch (e) { throw new Error("אין חיבור לשרת. בדוק את האינטרנט ונסה שוב."); }
+    let out;
+    try { out = await res.json(); } catch (e) { throw new Error("השרת החזיר תשובה לא תקינה. נסה שוב."); }
+    if (!out.ok) {
+      if (out.error === "unauthorized") { lock(); throw new Error("קוד הגישה שגוי."); }
+      throw new Error(out.error);
+    }
+    return out.result;
+  };
+  function lock() { state = "locked"; $("gate").hidden = false; $("composer").hidden = true; render(); }
+  const errText = (e) => String((e && e.message) || e || "").replace(/^(Exception|Error):\s*/, "") || "משהו השתבש. נסה שוב.";
+
+  let docs = [], state = "loading", busy = false;
+  let view = store.get("view") === "fridges" ? "fridges" : "all";
+  let last = store.get("last") || { fridge: null, shelf: null };
+  let plan = null, heard = "";
+
+  const norm = (s) => String(s || "").replace(/["'״׳`]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  const keyOf = (d) => norm(d.wine) + "|" + (d.vintage || "");
+  const fullYear = (n) => (n < 100 ? (n <= 40 ? 2000 + n : 1900 + n) : n);
+  const posInt = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) && n > 0 ? n : null; };
+  const vintageOf = (v) => { const n = posInt(v); return n == null ? null : fullYear(n); };
+  const label = (d) => d.wine + (d.vintage ? " " + d.vintage : "");
+  const locLabel = (f, s) => "מקרר " + f + " · מדף " + s;
+  const total = (arr) => arr.reduce((a, d) => a + (d.qty || 0), 0);
+  function say(text, isErr) { const m = $("msg"); m.textContent = text || ""; m.classList.toggle("err", !!isErr); }
+  function setLast(f, s) { last = { fridge: f, shelf: s }; store.set("last", last); $("m-fridge").value = f; $("m-shelf").value = s; }
+
+  // ---------- server writes ----------
+  async function change(serverPlan, okText) {
+    if (busy) return false;
+    busy = true; render();
+    try { docs = await server("applyPlan", serverPlan); state = "ready"; if (okText) say(okText); return true; }
+    catch (e) { say(errText(e), true); refresh(); return false; }
+    finally { busy = false; render(); }
+  }
+  async function refresh() {
+    try { docs = await server("getStock"); state = "ready"; }
+    catch (e) { if (state !== "ready" && state !== "locked") state = "error"; }
+    render();
+  }
+
+  // ---------- recording ----------
+  let rec = null, stream = null, chunks = [], tick = null, startedAt = 0;
+  const MAX_SEC = 120;
+
+  async function toWavBase64(blob) {
+    const buf = await blob.arrayBuffer();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC();
+    const audio = await new Promise((res, rej) => ctx.decodeAudioData(buf, res, rej));
+    if (ctx.close) ctx.close();
+    const len = audio.length, ch = audio.numberOfChannels;
+    const mono = new Float32Array(len);
+    for (let c = 0; c < ch; c++) { const d = audio.getChannelData(c); for (let i = 0; i < len; i++) mono[i] += d[i] / ch; }
+    const ratio = audio.sampleRate / 16000, outLen = Math.floor(len / ratio);
+    const bytes = new Uint8Array(44 + outLen * 2), view = new DataView(bytes.buffer);
+    const str = (o, s) => { for (let i = 0; i < s.length; i++) bytes[o + i] = s.charCodeAt(i); };
+    str(0, "RIFF"); view.setUint32(4, 36 + outLen * 2, true); str(8, "WAVEfmt ");
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, 16000, true); view.setUint32(28, 32000, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    str(36, "data"); view.setUint32(40, outLen * 2, true);
+    for (let i = 0; i < outLen; i++) {
+      const a = Math.floor(i * ratio), b = Math.min(len, Math.max(a + 1, Math.floor((i + 1) * ratio)));
+      let s = 0; for (let j = a; j < b; j++) s += mono[j];
+      s = Math.max(-1, Math.min(1, s / (b - a)));
+      view.setInt16(44 + i * 2, s * 32767, true);
+    }
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+
+  function recLabel() {
+    const b = $("rec");
+    if (rec) {
+      const s = Math.floor((Date.now() - startedAt) / 1000);
+      b.textContent = "סיים הקלטה · " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+      if (s >= MAX_SEC) stopRec();
+    } else b.textContent = "הקלט עדכון";
+    b.classList.toggle("on", !!rec);
+  }
+
+  async function startRec() {
+    say("");
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (e) {
+      say("אין גישה למיקרופון. אשר אותה בהגדרות הדפדפן, או השתמש בהקלדה.", true);
+      $("typed-box").open = true; return;
+    }
+    chunks = [];
+    rec = new MediaRecorder(stream);
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = onRecorded;
+    rec.start();
+    startedAt = Date.now();
+    tick = setInterval(recLabel, 500);
+    recLabel();
+  }
+  function stopRec() { if (rec && rec.state !== "inactive") rec.stop(); }
+
+  async function onRecorded() {
+    const type = rec.mimeType || "audio/mp4";
+    const tooShort = Date.now() - startedAt < 700;
+    clearInterval(tick); rec = null;
+    stream.getTracks().forEach((t) => t.stop()); stream = null;
+    recLabel();
+    if (tooShort || !chunks.length) { say("ההקלטה קצרה מדי. נסה שוב.", true); return; }
+    $("rec").disabled = true; say("מקשיב להקלטה ומפענח…");
+    try {
+      const audio = await toWavBase64(new Blob(chunks, { type }));
+      await understand({ audio, last });
+    } catch (e) { say(errText(e), true); }
+    finally { $("rec").disabled = false; }
+  }
+
+  async function understand(req) {
+    const r = await server("interpret", req);
+    heard = r.heard || "";
+    plan = clean(r.ops);
+    if (!plan.length) {
+      plan = null; renderPlan();
+      say(heard ? "שמעתי: ״" + heard + "״, אבל לא זיהיתי עדכון מלאי. נסה שוב." : "לא הצלחתי להבין את ההקלטה. נסה שוב, קרוב יותר למיקרופון.", true);
+      return;
+    }
+    say("בדוק את השינויים ואשר.");
+    renderPlan();
+    $("plan").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  function clean(ops) {
+    const res = [];
+    const item = (o) => ({ wine: String(o.wine || "").replace(/\s+/g, " ").trim().slice(0, 80), vintage: vintageOf(o.vintage), qty: Math.min(posInt(o.qty) || 1, 999) });
+    for (const o of Array.isArray(ops) ? ops : []) {
+      if (!o || typeof o !== "object") continue;
+      const fridge = posInt(o.fridge), shelf = posInt(o.shelf);
+      if (o.op === "set_shelf") {
+        const merged = [];
+        for (const raw of Array.isArray(o.items) ? o.items : []) {
+          const it = item(raw || {}); if (!it.wine) continue;
+          const ex = merged.find((m) => keyOf(m) === keyOf(it));
+          if (ex) ex.qty += it.qty; else merged.push(it);
+        }
+        res.push({ kind: "set", fridge: fridge || last.fridge, shelf: shelf || last.shelf, items: merged });
+      } else if (o.op === "add") {
+        const it = item(o); if (it.wine) res.push({ kind: "add", fridge: fridge || last.fridge, shelf: shelf || last.shelf, ...it });
+      } else if (o.op === "remove") {
+        const it = item(o); if (!it.wine) continue;
+        const k = norm(it.wine);
+        let cands = docs.filter((d) => norm(d.wine) === k && (!it.vintage || d.vintage === it.vintage));
+        const narrowed = cands.filter((d) => (!fridge || d.fridge === fridge) && (!shelf || d.shelf === shelf));
+        if (narrowed.length) cands = narrowed;
+        res.push({ kind: "remove", ...it, cands, chosen: cands.length ? cands[0].id : null });
+      }
+    }
+    return res;
+  }
+
+  function renderPlan() {
+    const box = $("plan");
+    box.replaceChildren();
+    box.hidden = !plan;
+    if (!plan) return;
+    box.append(el("h2", null, "לאשר את השינויים?"));
+    if (heard) box.append(el("p", { class: "heard" }, "שמעתי: ״" + heard + "״"));
+    plan.forEach((row, i) => {
+      const drop = el("button", { type: "button", class: "quiet", onclick: () => { plan.splice(i, 1); if (!plan.length) plan = null; renderPlan(); } }, "הסר");
+      const locEdit = () => el("div", { class: "loc-edit" },
+        el("label", { htmlFor: "pf" + i }, "מקרר"),
+        el("input", { id: "pf" + i, inputMode: "numeric", value: row.fridge || "", oninput: (e) => { row.fridge = posInt(e.target.value); } }),
+        el("label", { htmlFor: "ps" + i }, "מדף"),
+        el("input", { id: "ps" + i, inputMode: "numeric", value: row.shelf || "", oninput: (e) => { row.shelf = posInt(e.target.value); } }));
+      let body;
+      if (row.kind === "set") {
+        const there = total(docs.filter((d) => d.fridge === row.fridge && d.shelf === row.shelf));
+        body = [
+          el("div", { class: "plan-head" }, el("strong", null, "זה כל מה שיש במדף"), drop),
+          locEdit(),
+          el("ul", null, row.items.length ? row.items.map((it) => el("li", null, it.qty + " × " + label(it))) : el("li", null, "המדף ריק")),
+          there ? el("p", { class: "warn" }, "הרישום הקודם של המדף (" + there + " בקבוקים) יוחלף.") : null,
+        ];
+      } else if (row.kind === "add") {
+        body = [el("div", { class: "plan-head" }, el("strong", null, "הוספה: " + row.qty + " × " + label(row)), drop), locEdit()];
+      } else {
+        body = [el("div", { class: "plan-head" }, el("strong", null, "הוצאה: " + row.qty + " × " + label(row)), drop)];
+        if (!row.cands.length) body.push(el("p", { class: "warn" }, "היין הזה לא נמצא במלאי. הסר את השורה או הקלט שוב."));
+        else if (row.cands.length === 1) body.push(el("div", { class: "loc-edit" }, "מתוך " + locLabel(row.cands[0].fridge, row.cands[0].shelf) + " (" + label(row.cands[0]) + ", יש " + row.cands[0].qty + ")"));
+        else body.push(el("label", { class: "loc-edit", htmlFor: "pc" + i }, "מאיפה?"),
+          el("select", { id: "pc" + i, onchange: (e) => { row.chosen = e.target.value; } },
+            row.cands.map((d) => el("option", { value: d.id, selected: d.id === row.chosen }, locLabel(d.fridge, d.shelf) + " · " + label(d) + " (יש " + d.qty + ")"))));
+      }
+      box.append(el("div", { class: "plan-row" }, body));
+    });
+    box.append(el("div", { class: "row" },
+      el("button", { type: "button", class: "primary grow", id: "plan-ok", disabled: busy, onclick: applyPlan }, "אשר ועדכן"),
+      el("button", { type: "button", onclick: () => { plan = null; renderPlan(); say(""); } }, "בטל")));
+  }
+
+  async function applyPlan() {
+    if (!plan) return;
+    for (const r of plan) {
+      if (r.kind !== "remove" && !(r.fridge && r.shelf)) { say("חסר מספר מקרר או מדף באחת השורות.", true); return; }
+      if (r.kind === "remove" && !r.chosen) { say("יש יין להוצאה שלא נמצא במלאי. הסר את השורה.", true); return; }
+    }
+    const rows = plan;
+    const ok = await change(rows.map((r) => r.kind === "set" ? { kind: "set", fridge: r.fridge, shelf: r.shelf, items: r.items }
+      : r.kind === "add" ? { kind: "add", fridge: r.fridge, shelf: r.shelf, wine: r.wine, vintage: r.vintage, qty: r.qty }
+      : { kind: "remove", id: r.chosen, qty: r.qty }), "המלאי עודכן.");
+    if (!ok) return;
+    const withLoc = rows.filter((r) => r.kind !== "remove").pop();
+    if (withLoc) setLast(withLoc.fridge, withLoc.shelf);
+    plan = null; heard = ""; $("say").value = ""; renderPlan();
+  }
+
+  // ---------- views ----------
+  function render() {
+    const list = $("list");
+    $("tab-all").setAttribute("aria-selected", view === "all");
+    $("tab-fridges").setAttribute("aria-selected", view === "fridges");
+    if (state === "loading") $("summary").textContent = "טוען את המלאי…";
+    else if (state === "locked") $("summary").textContent = "נדרש קוד גישה.";
+    else if (state === "error") $("summary").textContent = "לא הצלחתי לקרוא את המלאי. רענן את הדף.";
+    else {
+      const wines = new Set(docs.map(keyOf)).size, fridges = new Set(docs.map((d) => d.fridge)).size;
+      $("summary").textContent = total(docs) + " בקבוקים · " + wines + " יינות · " + fridges + " מקררים";
+    }
+    $("wines").replaceChildren(...[...new Set(docs.map((d) => d.wine))].map((w) => el("option", { value: w })));
+    const pk = $("plan-ok"); if (pk) pk.disabled = busy;
+
+    list.replaceChildren();
+    if (state !== "ready") return;
+    if (!docs.length) {
+      list.append(el("div", { class: "empty" },
+        el("strong", null, "עדיין אין בקבוקים רשומים"),
+        el("span", null, "פתח מקרר, עמוד מול מדף, לחץ על הקלט עדכון ואמור משהו כמו:"),
+        el("q", null, "אני במקרר 1 מדף 3 וזה המלאי שלו: 3 ירדן קברנה 14 ו-1 קצרין"),
+        el("span", null, "אחרי שתאשר, המדף יופיע כאן והסיכום הכללי יתעדכן לבד.")));
+      return;
+    }
+    const q = norm($("q").value);
+    const shown = q ? docs.filter((d) => norm(label(d)).includes(q)) : docs;
+    if (!shown.length) { list.append(el("div", { class: "empty" }, "אין יין שמתאים לחיפוש.")); return; }
+
+    if (view === "all") {
+      const groups = new Map();
+      for (const d of shown) { const k = keyOf(d); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(d); }
+      const sorted = [...groups.values()].sort((a, b) => a[0].wine.localeCompare(b[0].wine, "he") || (a[0].vintage || 0) - (b[0].vintage || 0));
+      const wrap = el("div");
+      for (const g of sorted) {
+        g.sort((a, b) => a.fridge - b.fridge || a.shelf - b.shelf);
+        wrap.append(el("div", { class: "wine" },
+          el("div", { class: "name" }, g[0].wine, g[0].vintage ? el("span", { class: "vint" }, String(g[0].vintage)) : null),
+          el("div", { class: "total" }, String(total(g))),
+          el("div", { class: "where" }, g.map((d) => locLabel(d.fridge, d.shelf) + " ×" + d.qty).join("  |  "))));
+      }
+      list.append(wrap);
+    } else {
+      for (const f of [...new Set(shown.map((d) => d.fridge))].sort((a, b) => a - b)) {
+        const inF = shown.filter((d) => d.fridge === f);
+        const card = el("section", { class: "fridge" },
+          el("div", { class: "fridge-head" }, el("h2", null, "מקרר " + f), el("span", null, total(inF) + " בקבוקים")));
+        for (const s of [...new Set(inF.map((d) => d.shelf))].sort((a, b) => a - b)) {
+          const items = inF.filter((d) => d.shelf === s).sort((a, b) => a.wine.localeCompare(b.wine, "he"));
+          const n = total(items);
+          const rack = el("div", { class: "rack", "aria-hidden": "true" });
+          for (let i = 0; i < Math.min(n, 30); i++) rack.append(el("i"));
+          card.append(el("div", { class: "shelf" },
+            el("div", { class: "shelf-head" }, el("h3", null, "מדף " + s + " · " + n + " בקבוקים"),
+              el("button", { type: "button", class: "quiet", onclick: () => { setLast(f, s); say("המיקום הנוכחי: " + locLabel(f, s) + ". עכשיו אפשר להקליט בלי לציין מקרר ומדף."); } }, "אני כאן")),
+            rack,
+            items.map((d) => el("div", { class: "item" },
+              el("div", { class: "name" }, d.wine, d.vintage ? el("span", { class: "vint" }, String(d.vintage)) : null),
+              el("div", { class: "stepper" },
+                el("button", { type: "button", disabled: busy, "aria-label": "הוצא בקבוק " + label(d), onclick: () => change([{ kind: "remove", id: d.id, qty: 1 }]) }, "−"),
+                el("b", null, String(d.qty)),
+                el("button", { type: "button", disabled: busy, "aria-label": "הוסף בקבוק " + label(d), onclick: () => change([{ kind: "add", fridge: d.fridge, shelf: d.shelf, wine: d.wine, vintage: d.vintage, qty: 1 }]) }, "+"))))));
+        }
+        list.append(card);
+      }
+    }
+  }
+
+  // ---------- wiring ----------
+  const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  if (!canRecord) { $("rec").hidden = true; $("hint").textContent = "הדפדפן הזה לא מאפשר הקלטה. אפשר להקליד את העדכון."; $("typed-box").open = true; }
+  $("rec").addEventListener("click", () => { if (rec) stopRec(); else startRec(); });
+  $("send").addEventListener("click", async () => {
+    const text = $("say").value.trim();
+    if (!text) { say("כתוב קודם מה השתנה.", true); return; }
+    $("send").disabled = true; say("מפענח…");
+    try { await understand({ text, last }); } catch (e) { say(errText(e), true); }
+    finally { $("send").disabled = false; }
+  });
+  $("tab-all").addEventListener("click", () => { view = "all"; store.set("view", view); render(); });
+  $("tab-fridges").addEventListener("click", () => { view = "fridges"; store.set("view", view); render(); });
+  $("q").addEventListener("input", render);
+  if (last.fridge) { $("m-fridge").value = last.fridge; $("m-shelf").value = last.shelf || ""; }
+  $("manual").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const wine = $("m-wine").value.replace(/\s+/g, " ").trim().slice(0, 80);
+    const f = posInt($("m-fridge").value), s = posInt($("m-shelf").value), qty = posInt($("m-qty").value);
+    if (!wine || !f || !s || !qty) { say("מלא שם יין, כמות, מקרר ומדף.", true); return; }
+    const v = vintageOf($("m-vintage").value);
+    const ok = await change([{ kind: "add", fridge: f, shelf: s, wine, vintage: v, qty: Math.min(qty, 999) }], "נוסף: " + qty + " × " + wine + (v ? " " + v : "") + " ל" + locLabel(f, s) + ".");
+    if (ok) { setLast(f, s); $("m-wine").value = ""; $("m-vintage").value = ""; $("m-qty").value = "1"; }
+  });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !busy && !rec && token && state !== "locked") refresh(); });
+
+  $("key-save").addEventListener("click", () => {
+    const k = readKey($("key").value);
+    if (!k) return;
+    token = k; store.set("k", k);
+    $("gate").hidden = true; $("composer").hidden = false; state = "loading";
+    render(); refresh();
+  });
+
+  render();
+  if (token) refresh(); else lock();
+})();
+</script>
+</body>
+</html>
