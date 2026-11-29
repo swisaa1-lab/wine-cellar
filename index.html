@@ -32,6 +32,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--b
 header { display: flex; flex-direction: column; gap: 2px; }
 h1 { font-family: var(--display); font-weight: 700; font-size: 2rem; line-height: 1.1; margin: 0; color: var(--wine); }
 .summary { margin: 0; color: var(--muted); font-size: .95rem; font-variant-numeric: tabular-nums; }
+.export { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
 .hello { margin: 0; color: var(--muted); font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
 h2 { font-family: var(--display); font-weight: 700; font-size: 1.35rem; margin: 0; }
 h3 { font-size: .85rem; font-weight: 700; margin: 0; color: var(--muted); }
@@ -163,6 +164,12 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     </form>
     <datalist id="wines"></datalist>
   </details>
+
+  <div class="export">
+    <button type="button" id="export">ייצוא המלאי לקובץ</button>
+    <p class="hint">קובץ טבלה (CSV) שנפתח ב-Excel, ב-Numbers וב-Google Sheets.</p>
+    <p class="msg" id="export-msg" role="status"></p>
+  </div>
 </div>
 
 <script>
@@ -251,6 +258,44 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   function showSaved() {
     const saved = store.get("stock");
     if (Array.isArray(saved)) { docs = saved; state = "ready"; } else state = "loading";
+  }
+
+  // ---------- export ----------
+  // One row per wine in each shelf, plus that wine's total across all fridges, so the file holds both views of the stock.
+  function stockCsv() {
+    const totals = {};
+    for (const d of docs) totals[keyOf(d)] = (totals[keyOf(d)] || 0) + (d.qty || 0);
+    const cell = (v) => {
+      let s = String(v == null ? "" : v);
+      if (/^[=+\-@]/.test(s)) s = "'" + s; // keep a spreadsheet from reading a wine name as a formula
+      return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    const rows = docs.slice().sort((a, b) => a.fridge - b.fridge || a.shelf - b.shelf || a.wine.localeCompare(b.wine, "he"));
+    const lines = [["מקרר", "מדף", "יין", "בציר", "כמות במדף", "סך הכול מהיין"]]
+      .concat(rows.map((d) => [d.fridge, d.shelf, d.wine, d.vintage || "", d.qty, totals[keyOf(d)]]));
+    return "﻿" + lines.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
+  }
+  async function exportStock() {
+    const note = (t, isErr) => { $("export-msg").textContent = t; $("export-msg").classList.toggle("err", !!isErr); };
+    if (!docs.length) { note("אין מלאי לייצא."); return; }
+    const now = new Date();
+    const two = (n) => String(n).padStart(2, "0");
+    const name = "מלאי יין " + now.getFullYear() + "-" + two(now.getMonth() + 1) + "-" + two(now.getDate()) + ".csv";
+    let file;
+    try { file = new File([stockCsv()], name, { type: "text/csv" }); }
+    catch (e) { note("הדפדפן הזה לא מאפשר ליצור קובץ.", true); return; }
+    // on a phone the share sheet lets the user save to Files or send the file; elsewhere it downloads
+    const touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: "מלאי יין" }); note(""); return; }
+      catch (e) { if (e && e.name === "AbortError") { note(""); return; } }
+    }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    note("הקובץ ירד למכשיר: " + name);
   }
 
   // ---------- recording ----------
@@ -548,6 +593,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     if (ok) { setLast(f, s); $("m-wine").value = ""; $("m-vintage").value = ""; $("m-qty").value = "1"; }
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !busy && !rec && token && state !== "locked") refresh(); });
+
+  $("export").addEventListener("click", exportStock);
 
   $("key-save").addEventListener("click", () => {
     const k = readKey($("key").value);
