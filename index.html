@@ -180,7 +180,12 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       res = await fetch(API, { method: "POST", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ token, fn, args }) });
     } catch (e) { throw new Error("אין חיבור לשרת. בדוק את האינטרנט ונסה שוב."); }
     let out;
-    try { out = await res.json(); } catch (e) { throw new Error("השרת החזיר תשובה לא תקינה. נסה שוב."); }
+    const raw = await res.text().catch(() => "");
+    try { out = JSON.parse(raw); }
+    catch (e) {
+      let host = ""; try { host = new URL(res.url).host; } catch (x) {}
+      throw new Error("תשובה לא תקינה מהשרת [" + res.status + " " + host + " " + raw.length + "]: " + raw.slice(0, 140).replace(/\s+/g, " "));
+    }
     if (!out.ok) {
       if (out.error === "unauthorized") { lock(); throw new Error("קוד הגישה שגוי."); }
       throw new Error(out.error);
