@@ -261,6 +261,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   // fridge settings from the server: [{fridge, name, shelves: [places in shelf 1, shelf 2, ...]}]; a shelf with no number set is null
   let fridges = [];
   let merge = null; // joining rows of the general view into one wine: {step: "pick" | "name", keys, name, vintage, touched, err}
+  let move = null; // moving bottles to another place: {key, qty, to, newFridge, shelf, err}
   let draft = null; // the fridge settings being edited: {fridge, isNew, name, count, caps, err}
 
   const norm = (s) => String(s || "").replace(/["'״׳`]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -276,6 +277,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   const OUT = "מחוץ למקרר";
   const locLabel = (f, s) => (f ? fName(f) + " · מדף " + s : OUT);
   const fromLoc = (f, s) => (f ? "מ" + locLabel(f, s) : "מהמלאי ש" + OUT);
+  const toLoc = (f, s) => (f ? "ל" + locLabel(f, s) : "למלאי ש" + OUT);
   const capOf = (f, s) => { const c = cfgOf(f); return (c && c.shelves[s - 1]) || null; };
   const usedIn = (f, s) => total(docs.filter((d) => d.fridge === f && d.shelf === s));
   const sumOf = (arr, k) => arr.reduce((a, p) => a + p[k], 0);
@@ -418,6 +420,71 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     m.err = "";
     const ok = await change([{ kind: "rename", ids, wine, vintage }], (m.single ? "השם תוקן: " : "אוחדו " + count + " שורות לשורה אחת: ") + wine + (vintage ? " " + vintage : "") + ".");
     if (ok) merge = null; else m.err = "השינוי לא בוצע. ההסבר מופיע בראש המסך.";
+    render();
+  }
+
+  // ---------- moving bottles from one place to another ----------
+  // items: the stock rows to move (one wine on a shelf, or everything on a shelf); f, s: where they are now
+  function openMove(key, items, f) {
+    const known = knownFridges();
+    move = { key, qty: String(total(items)), to: f ? String(f) : known.length ? String(known[0]) : "new", newFridge: "", shelf: "", err: "" };
+    ask = null; render();
+  }
+  const knownFridges = () => [...new Set(docs.map((d) => d.fridge).concat(fridges.map((c) => c.fridge)))].filter(Boolean).sort((a, b) => a - b);
+  function moveTarget() {
+    const m = move, out = m.to === "out";
+    return { out, f: out ? 0 : m.to === "new" ? posInt(m.newFridge) : posInt(m.to), s: out ? 0 : posInt(m.shelf) };
+  }
+  function moveForm(key, items, f, s) {
+    if (!move || move.key !== key || !items.length) return null;
+    const m = move, single = items.length === 1, max = total(items), to = moveTarget();
+    const cfg = to.f ? cfgOf(to.f) : null;
+    const shelves = to.f ? [...new Set((cfg ? cfg.shelves.map((_, i) => i + 1) : []).concat(docs.filter((d) => d.fridge === to.f).map((d) => d.shelf)))].sort((a, b) => a - b) : [];
+    const n = single ? Math.min(posInt(m.qty) || 0, max) : max;
+    const cap = to.f && to.s ? capOf(to.f, to.s) : null, after = cap ? usedIn(to.f, to.s) + n : 0;
+    return el("form", { class: "settings", onclick: (e) => e.stopPropagation(), onsubmit: (e) => { e.preventDefault(); doMove(items, f, s); } },
+      el("strong", null, single ? "העברת " + label(items[0]) : "העברת כל מה שב" + locLabel(f, s) + " (" + max + " בקבוקים)"),
+      single && max > 1 ? el("label", null, "כמה בקבוקים להעביר (יש " + max + ")",
+        el("input", { inputMode: "numeric", value: m.qty, oninput: (e) => { m.qty = e.target.value; }, onchange: () => render() })) : null,
+      el("label", null, "לאן",
+        el("select", { onchange: (e) => { m.to = e.target.value; m.shelf = ""; m.err = ""; render(); } },
+          knownFridges().map((k) => el("option", { value: String(k), selected: m.to === String(k) }, cfgOf(k) && cfgOf(k).name ? cfgOf(k).name + " (מקרר " + k + ")" : "מקרר " + k)),
+          el("option", { value: "new", selected: m.to === "new" }, "מקרר אחר"),
+          f ? el("option", { value: "out", selected: m.to === "out" }, OUT) : null)),
+      m.to === "new" ? el("label", null, "מספר המקרר", el("input", { inputMode: "numeric", value: m.newFridge, oninput: (e) => { m.newFridge = e.target.value; } })) : null,
+      to.out ? null : el("label", null, "לאיזה מדף",
+        cfg && cfg.shelves.length // a fridge with no shelves set up can have any shelf number, so it gets a free field
+          ? el("select", { onchange: (e) => { m.shelf = e.target.value; m.err = ""; render(); } },
+              el("option", { value: "", selected: !m.shelf }, "בחר מדף"),
+              shelves.map((sh) => {
+                const here = to.f === f && sh === s, c = capOf(to.f, sh);
+                return el("option", { value: String(sh), selected: m.shelf === String(sh), disabled: here },
+                  "מדף " + sh + (here ? " (המדף הנוכחי)" : c ? " · " + Math.max(0, c - usedIn(to.f, sh)) + " פנויים" : ""));
+              }))
+          : el("input", { inputMode: "numeric", value: m.shelf, placeholder: "מספר מדף", oninput: (e) => { m.shelf = e.target.value; } })),
+      cap && after > cap ? el("p", { class: "warn" }, "במדף הזה הוגדרו " + cap + " מקומות, ואחרי ההעברה יהיו בו " + after + " בקבוקים.") : null,
+      m.err ? el("p", { class: "warn" }, m.err) : null,
+      el("div", { class: "row" },
+        el("button", { type: "submit", class: "primary grow", disabled: busy }, "העבר"),
+        el("button", { type: "button", onclick: () => { move = null; render(); } }, "בטל")));
+  }
+  async function doMove(items, f, s) {
+    const m = move;
+    if (!m || busy) return;
+    const single = items.length === 1, max = total(items), to = moveTarget();
+    const n = single ? posInt(m.qty) : max;
+    const fail = (text) => { m.err = text; render(); };
+    if (single && (!n || n > max)) return fail(max > 1 ? "אפשר להעביר בין 1 ל-" + max + " בקבוקים." : "יש כאן בקבוק אחד.");
+    if (!to.out && (!to.f || !to.s)) return fail("בחר לאיזה מקרר ולאיזה מדף להעביר.");
+    if (to.f === f && to.s === s) return fail("הבקבוקים כבר נמצאים במקום הזה.");
+    // each bottle is taken out of its place and added to the new one in the same save, so nothing is lost if the save fails
+    const steps = items.flatMap((d) => {
+      const q = single ? n : d.qty;
+      return [{ kind: "remove", id: d.id, qty: q }, { kind: "add", fridge: to.f, shelf: to.s, wine: d.wine, vintage: d.vintage, qty: q }];
+    });
+    m.err = "";
+    const ok = await change(steps, "הועברו " + (single ? n + " × " + label(items[0]) : max + " בקבוקים") + " " + fromLoc(f, s) + " " + toLoc(to.f, to.s) + ".");
+    if (ok) move = null; else m.err = "ההעברה לא בוצעה. ההסבר מופיע בראש המסך.";
     render();
   }
 
@@ -707,7 +774,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       el("b", null, String(d.qty)),
       el("button", { type: "button", disabled: busy, "aria-label": "הוסף בקבוק אחד " + label(d), onclick: (e) => { e.stopPropagation(); change([{ kind: "add", fridge: d.fridge, shelf: d.shelf, wine: d.wine, vintage: d.vintage, qty: 1 }]); } }, "+"));
     // deleting asks once, in the page, before anything is removed
-    const askBtn = (key, text, aria) => el("button", { type: "button", class: "quiet danger", "aria-label": aria || text, onclick: (e) => { e.stopPropagation(); ask = key; render(); } }, text);
+    const askBtn = (key, text, aria) => el("button", { type: "button", class: "quiet danger", "aria-label": aria || text, onclick: (e) => { e.stopPropagation(); ask = key; move = null; render(); } }, text);
+    const moveBtn = (key, items, f, text, aria) => el("button", { type: "button", class: "quiet", "aria-label": aria, onclick: (e) => { e.stopPropagation(); openMove(key, items, f); } }, text);
     const confirmBar = (text, plan, okText) => el("div", { class: "confirm" },
       el("span", null, text),
       el("button", { type: "button", class: "danger", disabled: busy, onclick: (e) => { e.stopPropagation(); ask = null; change(plan, okText); } }, "כן, מחק"),
@@ -749,8 +817,9 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
           open
             ? el("div", { class: "locs" }, g.flatMap((d) => [
                 el("div", { class: "item" }, el("div", { class: "where-line" }, locLabel(d.fridge, d.shelf)),
-                  el("div", { class: "item-actions" }, stepper(d), askBtn("d:" + d.id, "מחק", "מחק את כל " + label(d) + " " + fromLoc(d.fridge, d.shelf)))),
-                removeLine(d)]),
+                  el("div", { class: "item-actions" }, stepper(d), moveBtn("m:" + d.id, [d], d.fridge, "העבר", "העבר את " + label(d) + " " + fromLoc(d.fridge, d.shelf)),
+                    askBtn("d:" + d.id, "מחק", "מחק את כל " + label(d) + " " + fromLoc(d.fridge, d.shelf)))),
+                removeLine(d), moveForm("m:" + d.id, [d], d.fridge, d.shelf)]),
                 el("button", { type: "button", class: "quiet merge-start", onclick: (e) => {
                   e.stopPropagation();
                   merge = { step: "name", single: true, keys: [k], name: g[0].wine, vintage: g[0].vintage ? String(g[0].vintage) : "", touched: true, err: "" };
@@ -811,14 +880,16 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
             el("div", { class: "shelf-head" }, el("h3", null, "מדף " + s + " · " + (cap ? n + " מתוך " + cap : n + " בקבוקים"), status),
               el("div", { class: "item-actions" },
                 el("button", { type: "button", class: "quiet", onclick: () => { setLast(f, s); say("המיקום הנוכחי: " + locLabel(f, s) + ". עכשיו אפשר לעדכן בלי לציין מקרר ומדף."); } }, "אני כאן"),
+                allS.length ? moveBtn("ms:" + f + ":" + s, allS, f, "העברת מדף", "העברת כל מדף " + s + " ב" + fName(f) + " למקום אחר") : null,
                 allS.length ? askBtn(sKey, "איפוס מדף", "איפוס מדף " + s + " ב" + fName(f)) : null)),
+            moveForm("ms:" + f + ":" + s, allS, f, s),
             ask === sKey ? confirmBar("למחוק את כל " + total(allS) + " הבקבוקים שרשומים ב" + locLabel(f, s) + "?", [{ kind: "set", fridge: f, shelf: s, items: [] }], locLabel(f, s) + " אופס.") : null,
             rack,
             items.flatMap((d) => [
               el("div", { class: "item" },
                 el("div", { class: "name" }, d.wine, d.vintage ? el("span", { class: "vint" }, String(d.vintage)) : null),
-                el("div", { class: "item-actions" }, stepper(d), askBtn("d:" + d.id, "מחק", "מחק את כל " + label(d) + " מהמדף"))),
-              removeLine(d)])));
+                el("div", { class: "item-actions" }, stepper(d), moveBtn("m:" + d.id, [d], f, "העבר", "העבר את " + label(d) + " למדף אחר"), askBtn("d:" + d.id, "מחק", "מחק את כל " + label(d) + " מהמדף"))),
+              removeLine(d), moveForm("m:" + d.id, [d], f, s)])));
         }
         list.append(card);
       }
@@ -832,8 +903,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
           el("div", { class: "shelf" }, outShown.flatMap((d) => [
             el("div", { class: "item" },
               el("div", { class: "name" }, d.wine, d.vintage ? el("span", { class: "vint" }, String(d.vintage)) : null),
-              el("div", { class: "item-actions" }, stepper(d), askBtn("d:" + d.id, "מחק", "מחק את כל " + label(d) + " " + fromLoc(0, 0)))),
-            removeLine(d)]))));
+              el("div", { class: "item-actions" }, stepper(d), moveBtn("m:" + d.id, [d], 0, "העבר", "העבר את " + label(d) + " למקרר"), askBtn("d:" + d.id, "מחק", "מחק את כל " + label(d) + " " + fromLoc(0, 0)))),
+            removeLine(d), moveForm("m:" + d.id, [d], 0, 0)]))));
       }
       if (!q) {
         list.append(draft && draft.isNew
@@ -854,8 +925,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     try { await understand({ text, last }); } catch (e) { say(errText(e), true); }
     finally { $("send").disabled = false; }
   });
-  $("tab-all").addEventListener("click", () => { view = "all"; merge = null; store.set("view", view); render(); });
-  $("tab-fridges").addEventListener("click", () => { view = "fridges"; merge = null; store.set("view", view); render(); });
+  $("tab-all").addEventListener("click", () => { view = "all"; merge = null; move = null; store.set("view", view); render(); });
+  $("tab-fridges").addEventListener("click", () => { view = "fridges"; merge = null; move = null; store.set("view", view); render(); });
   $("q").addEventListener("input", render);
   if (last.fridge) { $("m-fridge").value = last.fridge; $("m-shelf").value = last.shelf || ""; }
   $("m-out").addEventListener("change", () => {
@@ -880,7 +951,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
 
   // The host lets browsers keep this page for a while, and a phone can keep the app open for days.
   // Fetch a fresh copy; when it carries a newer version, reload once so nobody stays on an old screen.
-  const VERSION = "2026-11-29.10";
+  const VERSION = "2026-11-29.11";
   let checkedAt = 0;
   async function checkUpdate() {
     if (Date.now() - checkedAt < 10 * 60 * 1000) return;
