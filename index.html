@@ -109,6 +109,10 @@ button.chip { min-height: 32px; padding: 4px 10px; border-radius: 16px; font-siz
 .stepper button { min-height: 36px; width: 36px; padding: 0; font-size: 1.1rem; line-height: 1; }
 .stepper b { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
 
+.room { border: 1.5px solid var(--line); border-radius: 20px; padding: 14px 12px; display: flex; flex-direction: column; gap: 14px; background: color-mix(in srgb, var(--wine) 5%, transparent); }
+.room > .fridge-head, .room > .fridge-actions { padding-inline: 4px; }
+@media (max-width: 520px) { .room { padding: 12px 6px; } .room > .fridge { padding: 14px 12px; } .room > .fridge-head, .room > .fridge-actions { padding-inline: 8px; } }
+.loc-edit select { width: auto; max-width: 100%; padding: 6px 8px; }
 .fridge-head h2 small { color: var(--muted); font-size: .8rem; font-weight: 400; font-family: var(--body); margin-inline-start: 8px; }
 .fridge-actions { display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; margin-top: -10px; }
 .rack i.free { background: transparent; box-shadow: none; border: 1px dashed var(--muted); }
@@ -300,7 +304,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       <label>כמות<input id="m-qty" inputmode="numeric" value="1" required></label>
       <label class="wide">שווי לבקבוק בשקלים (לא חובה)<input id="m-price" inputmode="numeric" placeholder="250" autocomplete="off"></label>
       <label class="wide check"><input type="checkbox" id="m-out"> מחוץ למקרר (בלי מקרר ומדף)</label>
-      <label>מקרר<input id="m-fridge" inputmode="numeric" required></label>
+      <label id="m-place-box" hidden>מקרר או חלק בחדר<select id="m-place"></select></label>
+      <label id="m-fridge-box">מספר המקרר<input id="m-fridge" inputmode="numeric"></label>
       <label>מדף<input id="m-shelf" inputmode="numeric" required></label>
       <button class="primary wide" type="submit">הוסף למלאי</button>
     </form>
@@ -377,6 +382,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   let pricing = null; // typing a value per bottle for many wines at once: {vals: {wine key: typed text}, missing, err, note}
   let merge = null; // joining rows of the general view into one wine: {step: "pick" | "name", keys, name, vintage, touched, err}
   let move = null; // moving bottles to another place: {key, qty, to, newFridge, shelf, err}
+  let roomEdit = null; // renaming a wine room: {from, name, err}
   let draft = null; // the fridge settings being edited: {fridge, isNew, name, count, caps, err}
 
   // One spelling for words the transcription writes in several ways. The same list is in the server (SPELL in Code.gs).
@@ -410,7 +416,13 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   const bottlesText = (n) => (n === 1 ? "בקבוק אחד" : n + " בקבוקים");
   const money = (n) => Math.round(n).toLocaleString("en-US") + "\u00a0₪";
   const cfgOf = (f) => fridges.find((c) => c.fridge === f) || null;
-  const fName = (f) => { const c = cfgOf(f); return c && c.name ? c.name : "מקרר " + f; };
+  // A wine room is split into parts (right side, left side). Each part is a storage unit with its own number, exactly like a fridge,
+  // and carries the name of its room; so a stock row stays (unit number, shelf) and everything a fridge can do, a part can do.
+  const fName = (f) => { const c = cfgOf(f); return c && c.room ? c.room + " · " + (c.name || "חלק " + f) : c && c.name ? c.name : "מקרר " + f; };
+  const roomOf = (f) => { const c = cfgOf(f); return c ? c.room : ""; };
+  const roomsList = () => [...new Set(fridges.map((c) => c.room).filter(Boolean))];
+  const unitLabel = (k) => { const c = cfgOf(k); return c && c.room ? fName(k) : c && c.name ? c.name + " (מקרר " + k + ")" : "מקרר " + k; };
+  const nextUnit = () => Math.max(0, ...knownFridges()) + 1;
   // fridge 0 with shelf 0 is stock that is not in any fridge
   const OUT = "מחוץ למקרר";
   const locLabel = (f, s) => (f ? fName(f) + " · מדף " + s : OUT);
@@ -431,13 +443,23 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   }
   function setFridges(list) {
     fridges = (Array.isArray(list) ? list : []).map((c) => ({
-      fridge: posInt(c && c.fridge), name: String((c && c.name) || "").trim().slice(0, 30),
+      fridge: posInt(c && c.fridge), name: String((c && c.name) || "").trim().slice(0, 30), room: String((c && c.room) || "").replace(/\s+/g, " ").trim().slice(0, 30),
       shelves: (Array.isArray(c && c.shelves) ? c.shelves : []).slice(0, 40).map((v) => posInt(v)),
     })).filter((c) => c.fridge).sort((a, b) => a.fridge - b.fridge);
     store.set("fridges", fridges);
   }
   function say(text, isErr) { const m = $("msg"); m.textContent = text || ""; m.classList.toggle("err", !!isErr); }
-  function setLast(f, s) { last = { fridge: f, shelf: s }; store.set("last", last); $("m-fridge").value = f; $("m-shelf").value = s; }
+  function setLast(f, s) { last = { fridge: f, shelf: s }; store.set("last", last); $("m-fridge").value = f; $("m-shelf").value = s; $("m-place").dataset.other = ""; syncPlace(); }
+  // The list in manual add: the known fridges and room parts by name. It mirrors the number field, which stays the value that is sent.
+  function syncPlace() {
+    const known = knownFridges(), sel = $("m-place"), cur = posInt($("m-fridge").value);
+    const pick = sel.dataset.other === "1" ? "new" : known.includes(cur) ? String(cur) : cur ? "new" : "";
+    sel.replaceChildren(pick === "" ? el("option", { value: "" }, "בחר מקום") : null, ...known.map((k) => el("option", { value: String(k) }, unitLabel(k))), el("option", { value: "new" }, "מקרר אחר (לפי מספר)"));
+    sel.value = pick;
+    sel.disabled = $("m-out").checked;
+    $("m-place-box").hidden = !known.length; // nothing to choose from yet: only the number field
+    $("m-fridge-box").hidden = !!known.length && pick !== "new";
+  }
 
   // ---------- server writes ----------
   async function change(serverPlan, okText) {
@@ -466,9 +488,12 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     const caps = c ? c.shelves.map((v) => (v ? String(v) : "")) : [];
     const seen = docs.filter((d) => d.fridge === f).reduce((m, d) => Math.max(m, d.shelf), 0);
     while (caps.length < Math.min(seen, 40)) caps.push(""); // shelves that already hold bottles
-    draft = { fridge: f, isNew: !!isNew, name: c ? c.name : "", count: caps.length ? String(caps.length) : "", caps, err: "" };
-    ask = null; render();
+    draft = { fridge: f, isNew: !!isNew, name: c ? c.name : "", count: caps.length ? String(caps.length) : "", caps, err: "", room: c ? c.room : "", part: !!(c && c.room), newRoom: false };
+    ask = null; roomEdit = null; render();
   }
+  // a new room starts with its first part; a part of an existing room gets the next free number by itself
+  function openRoom() { draft = { fridge: nextUnit(), isNew: true, name: "", count: "", caps: [], err: "", room: "", part: true, newRoom: true }; ask = null; roomEdit = null; render(); }
+  function openPart(room) { draft = { fridge: nextUnit(), isNew: true, name: "", count: "", caps: [], err: "", room, part: true, newRoom: false }; ask = null; roomEdit = null; render(); }
   // The inputs write straight into the draft, so a redraw of the page keeps what was typed.
   function settingsForm() {
     const d = draft;
@@ -483,28 +508,71 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
     }
     const capsHint = el("p", { class: "hint" }, "כמה בקבוקים נכנסים בכל מדף:");
     const form = el("form", { class: "settings", onsubmit: (e) => { e.preventDefault(); saveSettings(); } },
-      d.isNew ? el("label", null, "מספר המקרר", el("input", { inputMode: "numeric", value: d.fridge || "", oninput: (e) => { d.fridge = posInt(e.target.value); } })) : null,
-      el("label", null, "שם המקרר", el("input", { value: d.name, maxLength: 30, placeholder: "למשל: סלון, מרתף, מקרר לבנים", oninput: (e) => { d.name = e.target.value; } })),
-      el("label", null, "כמה מדפים יש במקרר", el("input", { inputMode: "numeric", value: d.count, oninput: (e) => { d.count = e.target.value; drawCaps(); } })),
+      d.newRoom ? el("label", null, "שם החדר", el("input", { value: d.room, maxLength: 30, placeholder: "למשל: חדר היין, מרתף", oninput: (e) => { d.room = e.target.value; } })) : null,
+      d.newRoom ? el("p", { class: "hint" }, "חדר מחולק לחלקים, ולכל חלק מדפים משלו. מתחילים מהחלק הראשון, ואת השאר מוסיפים אחר כך ב״הוספת חלק לחדר״.") : null,
+      d.isNew && !d.part ? el("label", null, "מספר המקרר", el("input", { inputMode: "numeric", value: d.fridge || "", oninput: (e) => { d.fridge = posInt(e.target.value); } })) : null,
+      el("label", null, d.part ? "שם החלק בחדר" : "שם המקרר", el("input", { value: d.name, maxLength: 30, placeholder: d.part ? "למשל: צד ימני, צד שמאלי, קיר אחורי" : "למשל: סלון, מרתף, מקרר לבנים", oninput: (e) => { d.name = e.target.value; } })),
+      el("label", null, d.part ? "כמה מדפים יש בחלק הזה" : "כמה מדפים יש במקרר", el("input", { inputMode: "numeric", value: d.count, oninput: (e) => { d.count = e.target.value; drawCaps(); } })),
       capsHint, capsBox, fillAll,
       d.err ? el("p", { class: "warn" }, d.err) : null,
       el("div", { class: "row" },
         el("button", { type: "submit", class: "primary grow", disabled: busy }, "שמור"),
-        el("button", { type: "button", onclick: () => { draft = null; render(); } }, "בטל")));
+        el("button", { type: "button", onclick: () => { draft = null; render(); } }, "בטל")),
+      // a part leaves its room only when it is empty, so no bottle is left without a place
+      d.part && !d.isNew ? (docs.some((x) => x.fridge === d.fridge)
+        ? el("p", { class: "hint" }, "כדי להסיר את החלק מהחדר, העבר או מחק קודם את הבקבוקים שרשומים בו.")
+        : el("button", { type: "button", class: "quiet danger", disabled: busy, onclick: removePart }, "הסרת החלק מהחדר")) : null);
     drawCaps();
     return form;
   }
   async function saveSettings() {
     const d = draft;
     if (!d || busy) return;
-    const f = posInt(d.fridge);
+    const name = d.name.replace(/\s+/g, " ").trim().slice(0, 30);
+    const room = d.part ? String(d.room || "").replace(/\s+/g, " ").trim().slice(0, 30) : "";
+    const f = d.part && d.isNew ? nextUnit() : posInt(d.fridge);
+    if (d.part) {
+      if (!room) { d.err = "כתוב שם לחדר."; render(); return; }
+      if (!name) { d.err = "כתוב שם לחלק, למשל צד ימני."; render(); return; }
+      if (d.newRoom && roomsList().some((r) => norm(r) === norm(room))) { d.err = "כבר יש חדר בשם הזה. חלק נוסף מוסיפים בכפתור ״הוספת חלק לחדר״ שלו."; render(); return; }
+      if (fridges.some((c) => c.fridge !== f && norm(c.room) === norm(room) && norm(c.name) === norm(name))) { d.err = "כבר יש בחדר הזה חלק בשם הזה."; render(); return; }
+    }
     if (!f) { d.err = "חסר מספר מקרר."; render(); return; }
     if (d.isNew && (cfgOf(f) || docs.some((x) => x.fridge === f))) { d.err = "מקרר " + f + " כבר קיים. ערוך אותו בכפתור ״הגדרות״ שלו."; render(); return; }
     const n = Math.min(posInt(d.count) || 0, 40);
     const shelves = d.caps.slice(0, n).map((v) => { const c = posInt(v); return c && c < 1000 ? c : null; });
     busy = true; d.err = ""; render();
-    try { setFridges(await server("saveFridge", { fridge: f, name: d.name.replace(/\s+/g, " ").trim().slice(0, 30), shelves })); draft = null; }
+    try { setFridges(await server("saveFridge", { fridge: f, name, shelves, room })); draft = null; }
     catch (e) { d.err = errText(e); }
+    finally { busy = false; render(); }
+  }
+  async function removePart() {
+    const d = draft;
+    if (!d || busy || docs.some((x) => x.fridge === d.fridge)) return;
+    busy = true; d.err = ""; render();
+    try { setFridges(await server("saveFridge", { fridge: d.fridge, name: "", shelves: [], room: "" })); draft = null; }
+    catch (e) { d.err = errText(e); }
+    finally { busy = false; render(); }
+  }
+  function roomNameForm() {
+    const r = roomEdit;
+    return el("form", { class: "settings", onsubmit: (e) => { e.preventDefault(); saveRoomName(); } },
+      el("label", null, "שם החדר", el("input", { value: r.name, maxLength: 30, oninput: (e) => { r.name = e.target.value; } })),
+      r.err ? el("p", { class: "warn" }, r.err) : null,
+      el("div", { class: "row" },
+        el("button", { type: "submit", class: "primary grow", disabled: busy }, "שמור"),
+        el("button", { type: "button", onclick: () => { roomEdit = null; render(); } }, "בטל")));
+  }
+  async function saveRoomName() {
+    const r = roomEdit;
+    if (!r || busy) return;
+    const to = r.name.replace(/\s+/g, " ").trim().slice(0, 30);
+    if (!to) { r.err = "כתוב שם לחדר."; render(); return; }
+    if (to === r.from) { roomEdit = null; render(); return; }
+    if (roomsList().some((x) => x !== r.from && norm(x) === norm(to))) { r.err = "כבר יש חדר בשם הזה."; render(); return; }
+    busy = true; r.err = ""; render();
+    try { setFridges(await server("renameRoom", r.from, to)); roomEdit = null; }
+    catch (e) { r.err = errText(e); }
     finally { busy = false; render(); }
   }
 
@@ -650,7 +718,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
         el("input", { inputMode: "numeric", value: m.qty, oninput: (e) => { m.qty = e.target.value; }, onchange: () => render() })) : null,
       el("label", null, "לאן",
         el("select", { onchange: (e) => { m.to = e.target.value; m.shelf = ""; m.err = ""; render(); } },
-          knownFridges().map((k) => el("option", { value: String(k), selected: m.to === String(k) }, cfgOf(k) && cfgOf(k).name ? cfgOf(k).name + " (מקרר " + k + ")" : "מקרר " + k)),
+          knownFridges().map((k) => el("option", { value: String(k), selected: m.to === String(k) }, unitLabel(k))),
           el("option", { value: "new", selected: m.to === "new" }, "מקרר אחר"),
           f ? el("option", { value: "out", selected: m.to === "out" }, OUT) : null)),
       m.to === "new" ? el("label", null, "מספר המקרר", el("input", { inputMode: "numeric", value: m.newFridge, oninput: (e) => { m.newFridge = e.target.value; } })) : null,
@@ -782,7 +850,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
             el("span", { class: "count" + (over ? " over" : "") }, over ? "⚠ " + u + "/" + c : c ? u + "/" + c : String(u)));
         }));
     });
-    const mapCard = maps.length ? card("s12", "מפת המקררים",
+    const mapCard = maps.length ? card("s12", roomsList().length ? "מפת המקררים והחדרים" : "מפת המקררים",
       el("div", { class: "fridges" }, maps),
       el("div", { class: "legend-dots", "aria-hidden": "true" },
         el("span", null, el("span", { class: "dots" }, el("i")), "בקבוק"),
@@ -909,8 +977,8 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
     const rows = docs.slice().sort((a, b) => (a.fridge || 1e9) - (b.fridge || 1e9) || a.shelf - b.shelf || a.wine.localeCompare(b.wine, "he"));
-    const lines = [["מקרר", "שם המקרר", "מדף", "יקב", "יין", "בציר", "כמות במדף", "סך הכול מהיין", "שווי לבקבוק", "שווי הבקבוקים במדף"]]
-      .concat(rows.map((d) => [d.fridge || OUT, (cfgOf(d.fridge) || {}).name || "", d.shelf || "", d.winery || "", d.wine, d.vintage || "", d.qty, totals[keyOf(d)], d.price || "", d.price ? d.price * d.qty : ""]));
+    const lines = [["מקרר", "חדר", "שם המקרר או החלק", "מדף", "יקב", "יין", "בציר", "כמות במדף", "סך הכול מהיין", "שווי לבקבוק", "שווי הבקבוקים במדף"]]
+      .concat(rows.map((d) => [d.fridge || OUT, roomOf(d.fridge), (cfgOf(d.fridge) || {}).name || "", d.shelf || "", d.winery || "", d.wine, d.vintage || "", d.qty, totals[keyOf(d)], d.price || "", d.price ? d.price * d.qty : ""]));
     return "﻿" + lines.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
   }
   async function exportStock() {
@@ -1100,8 +1168,13 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
         ? el("div", { class: "loc-edit" }, el("span", null, OUT),
             el("button", { type: "button", class: "quiet", onclick: () => { row.fridge = last.fridge || null; row.shelf = last.shelf || null; row.mode = null; renderPlan(); } }, "שנה למקרר ומדף"))
         : el("div", { class: "loc-edit" },
-            el("label", { htmlFor: "pf" + i }, "מקרר"),
-            el("input", { id: "pf" + i, inputMode: "numeric", value: row.fridge || "", oninput: (e) => { row.fridge = posInt(e.target.value); row.mode = null; }, onchange: () => renderPlan() }),
+            el("label", { htmlFor: "pf" + i }, knownFridges().length ? "מקום" : "מקרר"),
+            knownFridges().length && !row.byNumber && (!row.fridge || knownFridges().includes(row.fridge))
+              ? el("select", { id: "pf" + i, onchange: (e) => { if (e.target.value === "new") { row.byNumber = true; row.fridge = null; } else row.fridge = posInt(e.target.value); row.mode = null; renderPlan(); } },
+                  row.fridge ? null : el("option", { value: "", selected: true }, "בחר מקום"),
+                  knownFridges().map((k) => el("option", { value: String(k), selected: row.fridge === k }, unitLabel(k))),
+                  el("option", { value: "new" }, "מקרר אחר (לפי מספר)"))
+              : el("input", { id: "pf" + i, inputMode: "numeric", value: row.fridge || "", placeholder: "מספר", oninput: (e) => { row.fridge = posInt(e.target.value); row.mode = null; }, onchange: () => renderPlan() }),
             el("label", { htmlFor: "ps" + i }, "מדף"),
             el("input", { id: "ps" + i, inputMode: "numeric", value: row.shelf || "", oninput: (e) => { row.shelf = posInt(e.target.value); row.mode = null; }, onchange: () => renderPlan() }),
             el("button", { type: "button", class: "quiet", onclick: () => { row.fridge = 0; row.shelf = 0; row.mode = null; renderPlan(); } }, OUT)));
@@ -1184,11 +1257,14 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
       const wines = new Set(docs.map(keyOf)).size;
       const known = new Set(docs.map((d) => d.fridge)); fridges.forEach((c) => known.add(c.fridge)); known.delete(0);
       const pl = places();
-      $("summary").textContent = total(docs) + " בקבוקים · " + wines + " יינות · " + known.size + " מקררים"
+      const roomCount = roomsList().length, fridgeCount = [...known].filter((f) => !roomOf(f)).length;
+      $("summary").textContent = total(docs) + " בקבוקים · " + wines + " יינות" + (fridgeCount || !roomCount ? " · " + fridgeCount + " מקררים" : "")
+        + (roomCount ? " · " + (roomCount === 1 ? "חדר יין אחד" : roomCount + " חדרי יין") : "")
         + (pl.length ? " · " + sumOf(pl, "free") + " מקומות פנויים" : "") + (syncing ? " · מתעדכן…" : "");
     }
     $("wines").replaceChildren(...[...new Set(docs.map((d) => d.wine))].map((w) => el("option", { value: w })));
     $("wineries").replaceChildren(...[...new Set(docs.map((d) => d.winery).filter(Boolean))].map((w) => el("option", { value: w })));
+    syncPlace();
     const pk = $("plan-ok"); if (pk) pk.disabled = busy;
 
     list.replaceChildren();
@@ -1306,7 +1382,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
               }))
           : el("div", { class: "places" }, el("span", null, "כדי לראות כמה מקומות פנויים ואיפה, לחץ על ״הגדרות״ במקרר והגדר כמה מדפים יש בו וכמה בקבוקים נכנסים בכל מדף.")));
       }
-      for (const f of [...ids].sort((a, b) => a - b)) {
+      const unitCard = (f) => {
         const cfg = cfgOf(f);
         const inF = shown.filter((d) => d.fridge === f);
         const allF = docs.filter((d) => d.fridge === f);
@@ -1314,11 +1390,11 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
         const fKey = "f:" + f;
         const card = el("section", { class: "fridge" },
           el("div", { class: "fridge-head" },
-            el("h2", null, fName(f), cfg && cfg.name ? el("small", null, "מקרר " + f) : null),
+            el("h2", null, cfg && cfg.room ? cfg.name || "חלק " + f : fName(f), cfg && cfg.name && !cfg.room ? el("small", null, "מקרר " + f) : null),
             el("span", null, total(inF) + " בקבוקים" + (fp.length ? " · " + sumOf(fp, "free") + " פנויים" : ""))),
           el("div", { class: "fridge-actions" },
             el("button", { type: "button", class: "quiet", "aria-label": "הגדרות של " + fName(f), onclick: () => openSettings(f, false) }, "הגדרות"),
-            allF.length ? askBtn(fKey, "איפוס מקרר", "איפוס " + fName(f)) : null),
+            allF.length ? askBtn(fKey, cfg && cfg.room ? "איפוס החלק" : "איפוס מקרר", "איפוס " + fName(f)) : null),
           draft && !draft.isNew && draft.fridge === f ? settingsForm() : null,
           ask === fKey ? confirmBar("למחוק את כל " + total(allF) + " הבקבוקים שרשומים ב" + fName(f) + "?",
             [...new Set(allF.map((d) => d.shelf))].map((s) => ({ kind: "set", fridge: f, shelf: s, items: [] })), fName(f) + " אופס.") : null);
@@ -1351,7 +1427,21 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
                 el("div", { class: "item-actions" }, stepper(d), moveBtn("m:" + d.id, [d], f, "העבר", "העבר את " + label(d) + " למדף אחר"), askBtn("d:" + d.id, "מחק", "מחק את כל " + label(d) + " מהמדף"))),
               removeLine(d), moveForm("m:" + d.id, [d], f, s)])));
         }
-        list.append(card);
+        return card;
+      };
+      const order = [...ids].sort((a, b) => a - b);
+      order.filter((f) => !roomOf(f)).forEach((f) => list.append(unitCard(f)));
+      for (const room of [...new Set(order.map(roomOf).filter(Boolean))]) {
+        const parts = order.filter((f) => roomOf(f) === room), inRoom = shown.filter((d) => parts.includes(d.fridge)), rp = pl.filter((p) => parts.includes(p.fridge));
+        list.append(el("section", { class: "room" },
+          el("div", { class: "fridge-head" }, el("h2", null, room, el("small", null, "חדר יין")),
+            el("span", null, total(inRoom) + " בקבוקים" + (rp.length ? " · " + sumOf(rp, "free") + " פנויים" : ""))),
+          q ? null : el("div", { class: "fridge-actions" },
+            el("button", { type: "button", class: "quiet", onclick: () => { roomEdit = { from: room, name: room, err: "" }; draft = null; ask = null; render(); } }, "שינוי שם החדר"),
+            el("button", { type: "button", class: "quiet", onclick: () => openPart(room) }, "הוספת חלק לחדר")),
+          roomEdit && roomEdit.from === room ? roomNameForm() : null,
+          parts.map(unitCard),
+          draft && draft.isNew && draft.part && !draft.newRoom && draft.room === room ? el("section", { class: "fridge" }, el("h2", null, "חלק חדש ב" + room), settingsForm()) : null));
       }
       const outShown = shown.filter((d) => d.fridge === 0).sort((a, b) => a.wine.localeCompare(b.wine, "he"));
       if (outShown.length) {
@@ -1367,9 +1457,11 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
             removeLine(d), moveForm("m:" + d.id, [d], 0, 0)]))));
       }
       if (!q) {
-        list.append(draft && draft.isNew
-          ? el("section", { class: "fridge" }, el("h2", null, "מקרר חדש"), settingsForm())
-          : el("button", { type: "button", onclick: () => openSettings(Math.max(0, ...ids) + 1, true) }, "הוספת מקרר"));
+        list.append(draft && draft.isNew && (draft.newRoom || !draft.part)
+          ? el("section", { class: "fridge" }, el("h2", null, draft.newRoom ? "חדר יין חדש" : "מקרר חדש"), settingsForm())
+          : el("div", { class: "row" },
+              el("button", { type: "button", class: "grow", onclick: () => openSettings(nextUnit(), true) }, "הוספת מקרר"),
+              el("button", { type: "button", class: "grow", onclick: openRoom }, "הוספת חדר יין")));
       }
     }
   }
@@ -1403,7 +1495,15 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
   if (last.fridge) { $("m-fridge").value = last.fridge; $("m-shelf").value = last.shelf || ""; }
   $("m-out").addEventListener("change", () => {
     const out = $("m-out").checked;
-    for (const id of ["m-fridge", "m-shelf"]) { $(id).disabled = out; $(id).required = !out; }
+    $("m-fridge").disabled = out; $("m-shelf").disabled = out; $("m-shelf").required = !out;
+    syncPlace();
+  });
+  $("m-place").addEventListener("change", () => {
+    const v = $("m-place").value;
+    $("m-place").dataset.other = v === "new" ? "1" : "";
+    $("m-fridge").value = v === "new" ? "" : v;
+    syncPlace();
+    if (v === "new") $("m-fridge").focus();
   });
   $("manual").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1426,7 +1526,7 @@ details.manual summary { font-weight: 700; color: var(--ink); font-size: 1rem; }
 
   // The host lets browsers keep this page for a while, and a phone can keep the app open for days.
   // Fetch a fresh copy; when it carries a newer version, reload once so nobody stays on an old screen.
-  const VERSION = "2026-11-30.2";
+  const VERSION = "2026-12-04.1";
   let checkedAt = 0;
   async function checkUpdate() {
     if (Date.now() - checkedAt < 10 * 60 * 1000) return;
